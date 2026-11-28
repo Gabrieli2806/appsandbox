@@ -205,7 +205,15 @@ Input types 0–14: mouse, keys, keyboard/mouse version queries, `SET_DISPLAY`
   50 ms (the teardown waits for that thread) and the host retries the
   connection every few tens of ms right after a drop (`idd_frame_just_lost`),
   so the gap is a few hundred ms; the last picture stays up meanwhile. A
-  guest with an older driver takes about 3 s.
+  size the driver already offers switches in about 0.4 s. A new size needs
+  the guest monitor re-plugged (Windows reads a monitor's modes at arrival
+  only; `IddCxMonitorUpdateModes` is accepted but the size never becomes
+  selectable), which the driver does at once: under a second. The old
+  "update first, re-plug after 2.5 s" order is behind the guest registry
+  value `HKLM\SOFTWARE\AppSandbox\VDD\ModeUpdateWithoutReplug=1`. A guest
+  with an older driver takes about 3 s. Not done: changing the size while
+  the window edge is still being dragged (every step would re-plug the
+  monitor).
 - Adaptive backdrop: `g_ps_blur_hlsl` (dimmed, desaturated blurred cover +
   rounded picture with shadow and outline); the 16-float constant layout is
   documented above the shader and filled by `d3d_blend_consts` for both

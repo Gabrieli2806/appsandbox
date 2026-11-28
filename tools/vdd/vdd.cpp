@@ -1733,6 +1733,26 @@ static VOID VddRecoveryTimerCallback(WDFTIMER Timer)
 /*  the list needs a departure + arrival. Runs on a WDF timer thread.        */
 /* ========================================================================= */
 
+/* HKLM\SOFTWARE\AppSandbox\VDD ModeUpdateWithoutReplug (DWORD) = 1: offer a
+   new mode with IddCxMonitorUpdateModes first and re-plug only when the
+   guest has not switched to it 2.5 s later. Off by default: on the Windows
+   11 guest it was tried on, the update succeeds but the new size never becomes
+   selectable, so it only added a swap chain restart and those 2.5 s to
+   every change of size. */
+static BOOL VddWantsModeUpdateWithoutReplug(void)
+{
+    HKEY k;
+    DWORD value = 0, size = sizeof(value), type = 0;
+
+    if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SOFTWARE\\AppSandbox\\VDD", 0, KEY_READ, &k) != ERROR_SUCCESS)
+        return FALSE;
+    if (RegQueryValueExA(k, "ModeUpdateWithoutReplug", NULL, &type, (BYTE*)&value, &size) != ERROR_SUCCESS ||
+        type != REG_DWORD || size != sizeof(value))
+        value = 0;
+    RegCloseKey(k);
+    return value == 1;
+}
+
 /* Offer the current list as the monitor's target modes without a re-plug.
    Returns TRUE when the OS accepted the update. */
 static BOOL VddUpdateTargetModes(VDD_DEVICE_CONTEXT* ctx)
@@ -1786,9 +1806,9 @@ static VOID VddModeTimerCallback(WDFTIMER Timer)
         return;
     }
 
-    if (ctx->modeStage == 1) {
-        /* Seamless first: no monitor re-plug, so windows stay where they are.
-           The guest helper switches as soon as the mode is offered. */
+    if (ctx->modeStage == 1 && VddWantsModeUpdateWithoutReplug()) {
+        /* No monitor re-plug, so windows stay where they are. The guest
+           helper switches as soon as the mode is offered. */
         if (VddUpdateTargetModes(ctx)) {
             InterlockedExchange(&ctx->modeStage, 2);
             WdfTimerStart(ctx->hModeTimer, WDF_REL_TIMEOUT_IN_MS(2500));
