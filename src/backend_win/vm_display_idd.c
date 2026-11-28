@@ -3023,13 +3023,83 @@ static const IID AUDIO_IID_IAudioClient =
 static const IID AUDIO_IID_IAudioRenderClient =
     { 0xF294ACFC, 0x3146, 0x4483, { 0xA7, 0xBF, 0xAD, 0xDC, 0xA7, 0xC2, 0x60, 0xE2 } };
 
+/* Id of the default speaker (eRender, eConsole). */
+static BOOL audio_default_id(IMMDeviceEnumerator *en, wchar_t *id, size_t cap)
+{
+    IMMDevice *dev = NULL;
+    LPWSTR s = NULL;
+    BOOL ok = FALSE;
+    id[0] = 0;
+    if (FAILED(IMMDeviceEnumerator_GetDefaultAudioEndpoint(en, eRender, eConsole, &dev)))
+        return FALSE;
+    if (SUCCEEDED(IMMDevice_GetId(dev, &s)) && s) {
+        ok = wcscpy_s(id, cap, s) == 0;
+        CoTaskMemFree(s);
+    }
+    IMMDevice_Release(dev);
+    return ok;
+}
+
+static void audio_close_render(IAudioClient **ac, IAudioRenderClient **rc)
+{
+    if (*ac) IAudioClient_Stop(*ac);
+    if (*rc) { IAudioRenderClient_Release(*rc); *rc = NULL; }
+    if (*ac) { IAudioClient_Release(*ac);       *ac = NULL; }
+}
+
+/* Open a shared stream in the guest's format on the current default speaker
+   and start it. The format is the guest's, not the host's mix format:
+   AUTOCONVERTPCM converts, and GetMixFormat is not called (on some
+   endpoints, seen on AMD HD Audio, it fails for the configured default
+   format). The 40 ms buffer only has to absorb scheduler jitter: the guest
+   polls every 5 ms over a Hyper-V socket. log = NULL keeps a retry quiet. */
+static BOOL audio_open_render(VmDisplayIdd *log, IMMDeviceEnumerator *en, const WAVEFORMATEX *fmt,
+                              IAudioClient **ac, IAudioRenderClient **rc, UINT32 *frames,
+                              wchar_t *id, size_t cap)
+{
+    IMMDevice *dev = NULL;
+    LPWSTR s = NULL;
+    HRESULT hr;
+
+    *ac = NULL; *rc = NULL; id[0] = 0;
+    hr = IMMDeviceEnumerator_GetDefaultAudioEndpoint(en, eRender, eConsole, &dev);
+    if (FAILED(hr)) {
+        if (log) idd_log(log, L"Audio: no default speaker on this PC (0x%08lX).", hr);
+        return FALSE;
+    }
+    if (SUCCEEDED(IMMDevice_GetId(dev, &s)) && s) { wcscpy_s(id, cap, s); CoTaskMemFree(s); }
+    hr = IMMDevice_Activate(dev, &AUDIO_IID_IAudioClient, CLSCTX_ALL, NULL, (void **)ac);
+    IMMDevice_Release(dev);
+    if (FAILED(hr)) {
+        if (log) idd_log(log, L"Audio: Activate failed 0x%08lX.", hr);
+        *ac = NULL;
+        return FALSE;
+    }
+
+    hr = IAudioClient_Initialize(*ac, AUDCLNT_SHAREMODE_SHARED,
+                                 AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
+                                 AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                                 400000, 0, fmt, NULL);
+    if (SUCCEEDED(hr)) hr = IAudioClient_GetBufferSize(*ac, frames);
+    if (SUCCEEDED(hr)) hr = IAudioClient_GetService(*ac, &AUDIO_IID_IAudioRenderClient, (void **)rc);
+    if (SUCCEEDED(hr)) hr = IAudioClient_Start(*ac);
+    if (FAILED(hr)) {
+        if (log) idd_log(log, L"Audio: could not start the speaker stream (0x%08lX).", hr);
+        if (*rc) { IAudioRenderClient_Release(*rc); *rc = NULL; }
+        IAudioClient_Release(*ac);
+        *ac = NULL;
+        return FALSE;
+    }
+    if (log) idd_log(log, L"Audio render started: buf=%lu frames.", *frames);
+    return TRUE;
+}
+
 static DWORD WINAPI audio_recv_thread_proc(LPVOID param)
 {
     VmDisplayIdd *d = (VmDisplayIdd *)param;
     HRESULT hr;
     BOOL com_ok = FALSE;
     IMMDeviceEnumerator *pEnum = NULL;
-    IMMDevice *pDev = NULL;
     IAudioClient *pAC = NULL;
     IAudioRenderClient *pRC = NULL;
     WAVEFORMATEX *renderfmt = NULL;
@@ -3038,7 +3108,9 @@ static DWORD WINAPI audio_recv_thread_proc(LPVOID param)
     UINT32 buf_frames = 0;
     UINT32 render_block_align = 0;
     AudioHeader hdr;
-    BOOL stream_started = FALSE;
+    wchar_t dev_id[256];
+    ULONGLONG next_dev_check = 0;
+    BOOL reopen = FALSE;
     BOOL session_logged = FALSE;
     int  header_misses = 0;
 
@@ -3090,25 +3162,6 @@ static DWORD WINAPI audio_recv_thread_proc(LPVOID param)
         idd_log(d, L"Audio header: %lu Hz, %u ch, %u bits, tag=%u.",
                  hdr.sample_rate, hdr.channels, hdr.bits_per_sample, hdr.format_tag);
 
-        /* Set up WASAPI render on the default endpoint */
-        hr = CoCreateInstance(&AUDIO_CLSID_MMDeviceEnumerator, NULL,
-                               CLSCTX_ALL, &AUDIO_IID_IMMDeviceEnumerator,
-                               (void **)&pEnum);
-        if (FAILED(hr)) { idd_log(d, L"Audio: CoCreateInstance failed 0x%08lX.", hr); goto session_cleanup; }
-
-        hr = IMMDeviceEnumerator_GetDefaultAudioEndpoint(pEnum, eRender, eConsole, &pDev);
-        if (FAILED(hr)) { idd_log(d, L"Audio: GetDefaultAudioEndpoint failed 0x%08lX.", hr); goto session_cleanup; }
-
-        hr = IMMDevice_Activate(pDev, &AUDIO_IID_IAudioClient, CLSCTX_ALL, NULL, (void **)&pAC);
-        if (FAILED(hr)) { idd_log(d, L"Audio: Activate failed 0x%08lX.", hr); goto session_cleanup; }
-
-        /* Build the source format exactly matching what the guest is sending.
-           We deliberately do NOT call GetMixFormat: we never use the host's
-           mix format (Initialize runs with AUTOCONVERTPCM, so WASAPI converts
-           our renderfmt to whatever the endpoint needs). On some endpoints
-           (seen on AMD HD Audio) GetMixFormat returns
-           AUDCLNT_E_UNSUPPORTED_FORMAT for the configured default format,
-           which would needlessly kill the whole audio path. */
         renderfmt = (WAVEFORMATEX *)CoTaskMemAlloc(sizeof(WAVEFORMATEX));
         if (!renderfmt) goto session_cleanup;
         ZeroMemory(renderfmt, sizeof(WAVEFORMATEX));
@@ -3121,29 +3174,20 @@ static DWORD WINAPI audio_recv_thread_proc(LPVOID param)
         renderfmt->nAvgBytesPerSec = renderfmt->nSamplesPerSec * renderfmt->nBlockAlign;
         renderfmt->cbSize          = 0;
         render_block_align         = renderfmt->nBlockAlign;
+        if (render_block_align == 0) goto session_cleanup;
 
-        /* 40ms buffer. HV socket is effectively memcpy and the guest polls
-           every 5ms, so scheduler jitter is the only thing we need to absorb. */
-        hr = IAudioClient_Initialize(pAC, AUDCLNT_SHAREMODE_SHARED,
-                                      AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
-                                      AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-                                      400000, 0, renderfmt, NULL);
-        if (FAILED(hr)) {
-            idd_log(d, L"Audio: IAudioClient::Initialize failed 0x%08lX.", hr);
-            goto session_cleanup;
-        }
+        hr = CoCreateInstance(&AUDIO_CLSID_MMDeviceEnumerator, NULL,
+                               CLSCTX_ALL, &AUDIO_IID_IMMDeviceEnumerator,
+                               (void **)&pEnum);
+        if (FAILED(hr)) { idd_log(d, L"Audio: CoCreateInstance failed 0x%08lX.", hr); goto session_cleanup; }
 
-        hr = IAudioClient_GetBufferSize(pAC, &buf_frames);
-        if (FAILED(hr)) goto session_cleanup;
-
-        hr = IAudioClient_GetService(pAC, &AUDIO_IID_IAudioRenderClient, (void **)&pRC);
-        if (FAILED(hr)) goto session_cleanup;
-
-        hr = IAudioClient_Start(pAC);
-        if (FAILED(hr)) goto session_cleanup;
-        stream_started = TRUE;
-
-        idd_log(d, L"Audio render started: buf=%lu frames.", buf_frames);
+        /* Without a usable speaker the socket is still drained, and the
+           default speaker is tried again every second. */
+        if (!audio_open_render(d, pEnum, renderfmt, &pAC, &pRC, &buf_frames,
+                               dev_id, ARRAYSIZE(dev_id)))
+            dev_id[0] = 0;
+        next_dev_check = GetTickCount64() + 1000;
+        reopen = FALSE;
 
         /* Receive loop */
         while (!d->stop) {
@@ -3167,15 +3211,34 @@ static DWORD WINAPI audio_recv_thread_proc(LPVOID param)
             }
             if (!recv_exact(s, scratch, (int)fh.bytes)) break;
 
+            /* Follow the Windows default speaker: a stream stays on the device
+               it was opened on, so when the user (or an app such as Steam)
+               changes the default, or the device goes away, open it again. */
+            if (reopen || GetTickCount64() >= next_dev_check) {
+                wchar_t now_id[256];
+                next_dev_check = GetTickCount64() + 1000;
+                if (reopen || !pAC || !audio_default_id(pEnum, now_id, ARRAYSIZE(now_id)) ||
+                    wcscmp(now_id, dev_id) != 0) {
+                    BOOL had = pAC != NULL;
+                    audio_close_render(&pAC, &pRC);
+                    if (audio_open_render(had ? d : NULL, pEnum, renderfmt, &pAC, &pRC,
+                                          &buf_frames, dev_id, ARRAYSIZE(dev_id)))
+                        idd_log(d, L"Audio: now playing on the Windows default speaker.");
+                    else
+                        dev_id[0] = 0;
+                    reopen = FALSE;
+                }
+            }
+
             /* Host-side mute: keep draining the socket but don't push to WASAPI */
-            if (d->audio_muted) continue;
+            if (d->audio_muted || !pAC) continue;
 
             frames_in_payload = fh.bytes / render_block_align;
             if (frames_in_payload == 0) continue;
 
             /* Push into WASAPI buffer; drop if no room (low-latency, no stalling) */
             hr = IAudioClient_GetCurrentPadding(pAC, &padding);
-            if (FAILED(hr)) break;
+            if (FAILED(hr)) { reopen = TRUE; continue; }
             free_frames = buf_frames - padding;
             frames_to_write = frames_in_payload;
             if (frames_to_write > free_frames)
@@ -3184,19 +3247,13 @@ static DWORD WINAPI audio_recv_thread_proc(LPVOID param)
                 continue;
 
             hr = IAudioRenderClient_GetBuffer(pRC, frames_to_write, &dst);
-            if (FAILED(hr)) break;
+            if (FAILED(hr)) { reopen = TRUE; continue; }
             memcpy(dst, scratch, (size_t)frames_to_write * render_block_align);
             IAudioRenderClient_ReleaseBuffer(pRC, frames_to_write, 0);
         }
 
 session_cleanup:
-        if (stream_started && pAC) {
-            IAudioClient_Stop(pAC);
-            stream_started = FALSE;
-        }
-        if (pRC)    { IAudioRenderClient_Release(pRC);    pRC = NULL; }
-        if (pAC)    { IAudioClient_Release(pAC);          pAC = NULL; }
-        if (pDev)   { IMMDevice_Release(pDev);            pDev = NULL; }
+        audio_close_render(&pAC, &pRC);
         if (pEnum)  { IMMDeviceEnumerator_Release(pEnum); pEnum = NULL; }
         if (renderfmt) { CoTaskMemFree(renderfmt); renderfmt = NULL; }
 
