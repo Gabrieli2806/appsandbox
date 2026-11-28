@@ -4,8 +4,9 @@
  *
  * Colours are WinUI's dark-theme tokens (TextFillColorPrimary/Secondary,
  * SubtleFillColorSecondary/Tertiary, DividerStrokeColorDefault,
- * AccentFillColorDefault...), sizes are WinUI's compact command bar (40 x 40
- * buttons, 4 px corners, 16 px glyphs, Segoe UI Variable 14 px text).
+ * AccentFillColorDefault...). Sizes follow WinUI's command bar, one step
+ * smaller so the bar covers little of the guest's screen (32 x 32 buttons,
+ * 4 px corners, 14 px glyphs, Segoe UI Variable 13 px text).
  */
 
 #include <windows.h>
@@ -27,16 +28,18 @@ static wchar_t          g_text_face[64] = L"Segoe UI";
 static wchar_t          g_icon_face[64] = L"Segoe MDL2 Assets";
 
 /* Sizes in DIPs. */
-#define TBP_TEXT_DIP     14.0f
+#define TBP_TEXT_DIP     13.0f
 #define TBP_SMALL_DIP    12.0f
-#define TBP_GLYPH_DIP    16.0f
-#define TBP_CHEVRON_DIP  12.0f
-#define TBP_PAD_DIP      12.0f
-#define TBP_GAP_DIP       8.0f
-#define TBP_BUTTON_DIP   40.0f
-#define TBP_SEP_DIP      13.0f
+#define TBP_GLYPH_DIP    14.0f
+#define TBP_CHEVRON_DIP  10.0f
+#define TBP_PAD_DIP       8.0f
+#define TBP_GAP_DIP       6.0f
+#define TBP_BUTTON_DIP   32.0f
+#define TBP_SEP_DIP       9.0f
 #define TBP_RADIUS_DIP    4.0f
-#define TBP_DOT_DIP       8.0f
+#define TBP_DOT_DIP       6.0f
+#define TBP_GRIP_W_DIP   24.0f   /* the handle's line */
+#define TBP_GRIP_H_DIP    3.0f
 
 static BOOL has_family(IDWriteFontCollection *fc, const wchar_t *name)
 {
@@ -235,7 +238,7 @@ extern "C" BOOL tbp_paint(HDC dc, int w, int h, UINT dpi, const TbpItem *items, 
 
         switch (it->kind) {
         case TBP_SEPARATOR: {
-            float x = floorf((r.left + r.right) / 2.0f) + 0.5f, half = px(12.0f, dpi);
+            float x = floorf((r.left + r.right) / 2.0f) + 0.5f, half = px(9.0f, dpi);
             float cy = (r.top + r.bottom) / 2.0f;
             brush->SetColor(rgba(0xFFFFFF, 0.0837f));
             rt->DrawLine(D2D1::Point2F(x, cy - half), D2D1::Point2F(x, cy + half), brush, 1.0f);
@@ -296,6 +299,17 @@ extern "C" BOOL tbp_paint(HDC dc, int w, int h, UINT dpi, const TbpItem *items, 
             }
             break;
         }
+        case TBP_GRIP: {
+            /* A short rounded line, like the grip of a WinUI flyout. */
+            float gw = px(TBP_GRIP_W_DIP, dpi), gh = px(TBP_GRIP_H_DIP, dpi);
+            float cx = (r.left + r.right) / 2.0f, cy = (r.top + r.bottom) / 2.0f;
+            D2D1_ROUNDED_RECT g = D2D1::RoundedRect(
+                D2D1::RectF(cx - gw / 2.0f, cy - gh / 2.0f, cx + gw / 2.0f, cy + gh / 2.0f),
+                gh / 2.0f, gh / 2.0f);
+            brush->SetColor(rgba(0xFFFFFF, it->hot ? 1.0f : 0.786f));
+            rt->FillRoundedRectangle(g, brush);
+            break;
+        }
         default:
             break;
         }
@@ -312,6 +326,10 @@ extern "C" BOOL tbp_paint(HDC dc, int w, int h, UINT dpi, const TbpItem *items, 
 }
 
 /* ---- Menu flyout: WinUI MenuFlyout metrics (DIPs) ---- */
+#define TBP_MENU_FONT_DIP     14.0f
+#define TBP_MENU_GLYPH_DIP    16.0f
+#define TBP_MENU_CHEVRON_DIP  12.0f
+#define TBP_MENU_GAP_DIP       8.0f
 #define TBP_MENU_ROW_DIP      36.0f   /* 32 px item + 2 px margin above and below */
 #define TBP_MENU_SEP_DIP       9.0f
 #define TBP_MENU_PAD_DIP       2.0f   /* presenter padding above / below */
@@ -338,7 +356,7 @@ extern "C" int tbp_menu_width(const TbpMenuRow *rows, int count, BOOL check_col,
     BOOL any_sub = FALSE;
     int i;
     if (!ready()) return (int)ceilf(px(TBP_MENU_MIN_DIP, dpi));
-    f = make_format(FALSE, px(TBP_TEXT_DIP, dpi), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING);
+    f = make_format(FALSE, px(TBP_MENU_FONT_DIP, dpi), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING);
     for (i = 0; i < count; i++) {
         float t;
         if (rows[i].kind != TBP_ROW_ITEM) continue;
@@ -353,7 +371,7 @@ extern "C" int tbp_menu_width(const TbpMenuRow *rows, int count, BOOL check_col,
     if (check_col) w += px(TBP_MENU_COL_DIP, dpi);
     if (icon_col) w += px(TBP_MENU_COL_DIP, dpi);
     if (accel_w > 0.0f) w += px(TBP_MENU_ACCEL_GAP, dpi) + accel_w;
-    if (any_sub) w += px(TBP_MENU_ACCEL_GAP, dpi) + px(TBP_CHEVRON_DIP, dpi);
+    if (any_sub) w += px(TBP_MENU_ACCEL_GAP, dpi) + px(TBP_MENU_CHEVRON_DIP, dpi);
     if (w < px(TBP_MENU_MIN_DIP, dpi)) w = px(TBP_MENU_MIN_DIP, dpi);
     return (int)ceilf(w);
 }
@@ -366,7 +384,7 @@ extern "C" BOOL tbp_paint_menu(HDC dc, int w, int h, UINT dpi, const TbpMenuRow 
     ID2D1SolidColorBrush *brush;
     IDWriteTextFormat *f_text = nullptr, *f_accel = nullptr, *f_glyph = nullptr, *f_chevron = nullptr;
     float inset = px(TBP_MENU_INSET_DIP, dpi), tpad = px(TBP_MENU_TEXT_PAD_DIP, dpi);
-    float col = px(TBP_MENU_COL_DIP, dpi), glyph = px(TBP_GLYPH_DIP, dpi);
+    float col = px(TBP_MENU_COL_DIP, dpi), glyph = px(TBP_MENU_GLYPH_DIP, dpi);
     float radius = px(TBP_RADIUS_DIP, dpi), vmargin = px(2.0f, dpi);
     BOOL ok;
     int i;
@@ -374,10 +392,10 @@ extern "C" BOOL tbp_paint_menu(HDC dc, int w, int h, UINT dpi, const TbpMenuRow 
     if (!canvas_begin(&cv, dc, w, h)) { canvas_end(&cv, dc, w, h, FALSE); return FALSE; }
     rt = cv.rt;
     brush = cv.brush;
-    f_text = make_format(FALSE, px(TBP_TEXT_DIP, dpi), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING);
-    f_accel = make_format(FALSE, px(TBP_TEXT_DIP, dpi), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING);
-    f_glyph = make_format(TRUE, px(TBP_GLYPH_DIP, dpi), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
-    f_chevron = make_format(TRUE, px(TBP_CHEVRON_DIP, dpi), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
+    f_text = make_format(FALSE, px(TBP_MENU_FONT_DIP, dpi), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING);
+    f_accel = make_format(FALSE, px(TBP_MENU_FONT_DIP, dpi), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING);
+    f_glyph = make_format(TRUE, px(TBP_MENU_GLYPH_DIP, dpi), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
+    f_chevron = make_format(TRUE, px(TBP_MENU_CHEVRON_DIP, dpi), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
 
     /* AcrylicBackgroundFillColorDefault is nearly opaque: menus read like
        solid surfaces with a hint of what is behind. */
@@ -420,8 +438,8 @@ extern "C" BOOL tbp_paint_menu(HDC dc, int w, int h, UINT dpi, const TbpMenuRow 
             if (r->submenu) {
                 brush->SetColor(rgba(0xFFFFFF, r->enabled ? 0.786f : 0.3628f));
                 draw_text(rt, f_chevron, L"\xE76C",   /* ChevronRight */
-                          D2D1::RectF(right - px(TBP_CHEVRON_DIP, dpi), rf.top, right, rf.bottom), brush);
-                right -= px(TBP_CHEVRON_DIP, dpi) + px(TBP_GAP_DIP, dpi);
+                          D2D1::RectF(right - px(TBP_MENU_CHEVRON_DIP, dpi), rf.top, right, rf.bottom), brush);
+                right -= px(TBP_MENU_CHEVRON_DIP, dpi) + px(TBP_MENU_GAP_DIP, dpi);
             }
             if (r->accel && r->accel[0]) {
                 brush->SetColor(rgba(0xFFFFFF, r->enabled ? 0.786f : 0.3628f));   /* TextFillColorSecondary */

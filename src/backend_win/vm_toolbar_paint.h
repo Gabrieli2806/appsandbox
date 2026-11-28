@@ -22,7 +22,8 @@ typedef enum {
     TBP_STATUS,     /* small text with a coloured dot (frame rate, waiting) */
     TBP_DROPDOWN,   /* text button with a chevron (resolution) */
     TBP_BUTTON,     /* icon button; on = checked toggle (accent fill) */
-    TBP_SEPARATOR
+    TBP_SEPARATOR,
+    TBP_GRIP        /* the handle: a short line, the whole toolbar when collapsed */
 } TbpKind;
 
 typedef struct {

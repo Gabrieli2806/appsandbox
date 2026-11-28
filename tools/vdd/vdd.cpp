@@ -307,9 +307,11 @@ static DWORD WINAPI VddNetworkThread(LPVOID lpParameter)
 
         VddLog("Network: listening for host connections (transport=hyperv)");
 
-        /* Accept loop — 1s timeout so we re-check bStopNetwork between accepts. */
+        /* Accept loop. The short timeout is how long a display mode change
+           waits for this thread (the swap chain, and with it this listener,
+           is torn down and made again): the host sees no picture meanwhile. */
         while (!proc->bStopNetwork) {
-            AsbConn* nc = asb_accept(l, 1000);
+            AsbConn* nc = asb_accept(l, 50);
             if (!nc)
                 continue;
 

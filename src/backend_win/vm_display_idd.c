@@ -309,6 +309,7 @@ struct VmDisplayIdd {
     HWND          toolbar_tip;        /* tooltips for its icon buttons */
     BOOL          toolbar_pinned;
     BOOL          toolbar_expanded;   /* every option shown, not the compact bar */
+    BOOL          toolbar_handle;     /* collapsed to the small handle at the top edge */
     BOOL          flyout_open;        /* a toolbar menu is showing (fly_track) */
     BOOL          status_shown;       /* toolbar/title show "waiting"/"reconnecting"
                                          (debounced copy of !frame_connected) */
@@ -1657,10 +1658,12 @@ static void idd_update_title(VmDisplayIdd *d, BOOL force)
  * Floating toolbar
  *
  * An owned, non-activating popup centred over the top of the render area.
- * It appears when the pointer touches the top edge (and for a few seconds
- * when the window opens), hides again once the pointer leaves it unless
- * pinned, and stays away while the mouse is captured for games (relative
- * mode). Buttons post the same WM_SYSCOMMAND items as the title-bar menu,
+ * It stays out of the way of work at the top of the guest's screen: the
+ * pointer at the top edge, near the middle and with no button down, only
+ * shows a small handle; resting on the handle (or clicking it) opens the
+ * bar. A click in the guest hides both. It also shows for a moment when the
+ * window opens, hides once the pointer leaves it unless pinned, and stays
+ * away while the mouse is captured for games (relative mode). Buttons post the same WM_SYSCOMMAND items as the title-bar menu,
  * so both stay in sync.
  * ================================================================== */
 
@@ -1682,8 +1685,14 @@ static BOOL tb_visible(VmDisplayIdd *d, int item)
     }
 }
 
-#define TB_TRIGGER_PX   6      /* pointer this close to the top edge shows it */
-#define TB_MARGIN_PX    10     /* gap between the window top and the toolbar */
+#define TB_TRIGGER_PX   4      /* pointer this close to the top edge shows the handle */
+#define TB_TRIGGER_HALF 140    /* ...and this close to the middle, left or right */
+#define TB_MARGIN_PX    6      /* gap between the window top and the toolbar */
+#define TB_HANDLE_W     44     /* the handle */
+#define TB_HANDLE_H     12
+#define TB_HANDLE_TOP   2
+#define TB_HANDLE_OPEN_MS 140  /* pointer resting on the handle this long opens the bar */
+#define TB_TIMER_OPEN   1      /* timer on the toolbar window */
 #define TB_GLYPH_VM     L"\xE7F4"   /* TVMonitor, before the VM name */
 
 static int tb_scale(VmDisplayIdd *d, int px)
@@ -1718,8 +1727,8 @@ static void tb_item(VmDisplayIdd *d, int item, wchar_t *text, size_t cap, BOOL *
             wcscpy_s(text, cap, idd_status_text(d));
         else
             swprintf_s(text, cap, L"%u FPS%s", d->fps_value,
-                       d->video_active
-                           ? (d->video_codec == VM_VIDEO_CODEC_HEVC ? L" \u00B7 HEVC" : L" \u00B7 H.264") : L"");
+                       !(d->video_active && d->toolbar_expanded) ? L""
+                           : (d->video_codec == VM_VIDEO_CODEC_HEVC ? L" \u00B7 HEVC" : L" \u00B7 H.264"));
         break;
     case TB_CLIP:    wcscpy_s(text, cap, L"\xE77F"); *on = d->clip_share_host_to_guest && d->clip_share_guest_to_host; break;
     case TB_AUDIO:   wcscpy_s(text, cap, d->audio_muted ? L"\xE74F" : L"\xE767"); break;   /* the glyph shows the state */
@@ -1817,15 +1826,22 @@ static int tb_kind(int item, BOOL icon)
     }
 }
 
-/* Measure items and size the window (WinUI compact command bar: 40 x 40
-   buttons in a 48 px bar); positions are kept for hit tests. */
+/* Measure items and size the window (32 x 32 buttons in a 36 px bar);
+   positions are kept for hit tests. The handle has no items. */
 static SIZE tb_layout(VmDisplayIdd *d)
 {
     UINT dpi = d->hwnd ? GetDpiForWindow(d->hwnd) : 96;
-    int pad = tb_scale(d, 4), h = tb_scale(d, 48);
+    int pad = tb_scale(d, 2), h = tb_scale(d, 36);
     int x = pad, item;
     SIZE out;
     if (!dpi) dpi = 96;
+    if (d->toolbar_handle) {
+        for (item = 0; item < TB_COUNT; item++) SetRectEmpty(&d->toolbar_items[item]);
+        d->toolbar_count = TB_COUNT;
+        out.cx = tb_scale(d, TB_HANDLE_W);
+        out.cy = tb_scale(d, TB_HANDLE_H);
+        return out;
+    }
     for (item = 0; item < TB_COUNT; item++) {
         wchar_t text[96];
         BOOL icon, on;
@@ -1842,12 +1858,15 @@ static SIZE tb_layout(VmDisplayIdd *d)
                while the number changes. */
             wchar_t widest[48];
             int ww;
-            swprintf_s(widest, ARRAYSIZE(widest), L"888 FPS %lc H.264", (wint_t)0x00B7);
+            if (d->toolbar_expanded)
+                swprintf_s(widest, ARRAYSIZE(widest), L"888 FPS %lc H.264", (wint_t)0x00B7);
+            else
+                wcscpy_s(widest, ARRAYSIZE(widest), L"888 FPS");
             ww = tbp_item_width(TBP_STATUS, widest, NULL, dpi);
             if (w < ww) w = ww;
         }
         SetRect(&d->toolbar_items[item], x, pad, x + w, h - pad);
-        x += w + (kind == TBP_BUTTON ? tb_scale(d, 2) : 0);
+        x += w + (kind == TBP_BUTTON ? tb_scale(d, 1) : 0);
     }
     d->toolbar_count = TB_COUNT;
     out.cx = x + pad;
@@ -1878,7 +1897,7 @@ static void tb_position(VmDisplayIdd *d)
     }
     GetClientRect(d->render_hwnd, &rc);
     top.x = rc.left + (rc.right - rc.left - sz.cx) / 2;
-    top.y = rc.top + tb_scale(d, TB_MARGIN_PX);
+    top.y = rc.top + tb_scale(d, d->toolbar_handle ? TB_HANDLE_TOP : TB_MARGIN_PX);
     ClientToScreen(d->render_hwnd, &top);
     /* Raise it only while the viewer is in front: a refresh (FPS, status)
        while the user works in another app must not put it above that app. */
@@ -1896,13 +1915,19 @@ static void tb_hide(VmDisplayIdd *d)
     if (d->toolbar_tip) SendMessageW(d->toolbar_tip, TTM_POP, 0, 0);
     ShowWindow(d->toolbar_hwnd, SW_HIDE);
     KillTimer(d->hwnd, IDT_TOOLBAR);
+    KillTimer(d->toolbar_hwnd, TB_TIMER_OPEN);
     d->toolbar_hot = -1;
+    d->toolbar_handle = FALSE;
 }
 
+/* Show the bar (also turns a showing handle into the bar). */
 static void tb_show(VmDisplayIdd *d, UINT linger_ms)
 {
     if (!d->toolbar_hwnd || d->relative_mouse || IsIconic(d->hwnd)) return;
     if (!asb_get_viewer_toolbar()) { tb_hide(d); return; }   /* Settings > VM windows */
+    KillTimer(d->toolbar_hwnd, TB_TIMER_OPEN);
+    d->toolbar_handle = FALSE;
+    d->toolbar_hot = -1;
     tb_position(d);
     if (!IsWindowVisible(d->toolbar_hwnd))
         ShowWindow(d->toolbar_hwnd, SW_SHOWNOACTIVATE);
@@ -1910,10 +1935,34 @@ static void tb_show(VmDisplayIdd *d, UINT linger_ms)
     SetTimer(d->hwnd, IDT_TOOLBAR, linger_ms, NULL);
 }
 
+/* Pointer at the top edge: show the handle, unless the toolbar is up. */
+static void tb_show_handle(VmDisplayIdd *d)
+{
+    if (!d->toolbar_hwnd || d->relative_mouse || IsIconic(d->hwnd)) return;
+    if (IsWindowVisible(d->toolbar_hwnd) || !asb_get_viewer_toolbar()) return;
+    d->toolbar_handle = TRUE;
+    d->toolbar_hot = -1;
+    tb_position(d);
+    ShowWindow(d->toolbar_hwnd, SW_SHOWNOACTIVATE);
+    InvalidateRect(d->toolbar_hwnd, NULL, FALSE);
+    SetTimer(d->hwnd, IDT_TOOLBAR, 600, NULL);
+}
+
+/* A mouse button went down in the guest's picture: the user is working
+   there, so the handle or the bar goes away (unless it is pinned or it is
+   showing why the picture is missing). */
+static void tb_on_guest_click(VmDisplayIdd *d)
+{
+    if (d->toolbar_pinned || d->flyout_open || d->status_shown) return;
+    tb_hide(d);
+}
+
 /* Repaint with fresh values (FPS, toggles) if it is showing. */
 static void tb_refresh(VmDisplayIdd *d)
 {
     if (d && d->toolbar_hwnd && IsWindowVisible(d->toolbar_hwnd)) {
+        /* Pinned, or saying why there is no picture: the bar, not the handle. */
+        if (d->toolbar_handle && (d->toolbar_pinned || d->status_shown)) d->toolbar_handle = FALSE;
         tb_position(d);
         InvalidateRect(d->toolbar_hwnd, NULL, FALSE);
     }
@@ -1925,15 +1974,24 @@ static void tb_on_timer(VmDisplayIdd *d)
     POINT pt;
     RECT tr, band;
     if (!d->toolbar_hwnd || !IsWindowVisible(d->toolbar_hwnd)) { KillTimer(d->hwnd, IDT_TOOLBAR); return; }
-    SetTimer(d->hwnd, IDT_TOOLBAR, 400, NULL);
+    SetTimer(d->hwnd, IDT_TOOLBAR, d->toolbar_handle ? 150 : 300, NULL);
     if (d->relative_mouse) { tb_hide(d); return; }
-    if (d->toolbar_pinned || d->flyout_open) return;
-    /* Showing the status: keep it up while the viewer is in front. */
-    if (d->status_shown && GetForegroundWindow() == d->hwnd) return;
+    if (d->flyout_open) return;
+    if (!d->toolbar_handle) {
+        if (d->toolbar_pinned) return;
+        /* Showing the status: keep it up while the viewer is in front. */
+        if (d->status_shown && GetForegroundWindow() == d->hwnd) return;
+    }
     GetCursorPos(&pt);
     GetWindowRect(d->toolbar_hwnd, &tr);
     band = tr;
-    InflateRect(&band, tb_scale(d, 24), tb_scale(d, 24));
+    if (d->toolbar_handle) {
+        /* The handle stays while the pointer is on it or at the edge above. */
+        InflateRect(&band, tb_scale(d, 12), tb_scale(d, 6));
+        band.top -= tb_scale(d, TB_HANDLE_TOP + TB_TRIGGER_PX);
+    } else {
+        InflateRect(&band, tb_scale(d, 16), tb_scale(d, 16));
+    }
     if (PtInRect(&band, pt)) return;
     if (GetCapture() == d->toolbar_hwnd) return;
     tb_hide(d);
@@ -1952,7 +2010,14 @@ static void tb_paint(VmDisplayIdd *d, HWND hwnd)
 
     GetClientRect(hwnd, &rc);
     tb_layout(d);
-    for (item = 0; item < TB_COUNT; item++) {
+    if (d->toolbar_handle) {
+        ZeroMemory(&items[0], sizeof(items[0]));
+        items[0].rc = rc;
+        items[0].kind = TBP_GRIP;
+        items[0].hot = d->toolbar_hot == TB_COUNT;
+        n = 1;
+    }
+    for (item = 0; item < TB_COUNT && !d->toolbar_handle; item++) {
         BOOL icon, on;
         TbpItem *it;
         if (!tb_visible(d, item)) continue;
@@ -2432,6 +2497,11 @@ static LRESULT CALLBACK idd_toolbar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
             int hot = tb_hit(d, (int)(short)LOWORD(lp), (int)(short)HIWORD(lp));
             TRACKMOUSEEVENT tme = { sizeof(tme), TME_LEAVE, hwnd, 0 };
             TrackMouseEvent(&tme);
+            if (d->toolbar_handle) {
+                /* Resting on the handle opens the bar; crossing it does not. */
+                hot = TB_COUNT;
+                if (d->toolbar_hot != hot) SetTimer(hwnd, TB_TIMER_OPEN, TB_HANDLE_OPEN_MS, NULL);
+            }
             if (hot != d->toolbar_hot) {
                 d->toolbar_hot = hot;
                 InvalidateRect(hwnd, NULL, FALSE);
@@ -2440,9 +2510,24 @@ static LRESULT CALLBACK idd_toolbar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         }
         return 0;
     case WM_MOUSELEAVE:
+        KillTimer(hwnd, TB_TIMER_OPEN);
         if (d && GetCapture() != hwnd) { d->toolbar_hot = -1; InvalidateRect(hwnd, NULL, FALSE); }
         return 0;
+    case WM_TIMER:
+        if (wp == TB_TIMER_OPEN) {
+            KillTimer(hwnd, TB_TIMER_OPEN);
+            if (d && d->toolbar_handle) {
+                POINT pt;
+                RECT wr;
+                GetCursorPos(&pt);
+                GetWindowRect(hwnd, &wr);
+                if (PtInRect(&wr, pt)) tb_show(d, 800);
+            }
+            return 0;
+        }
+        break;
     case WM_LBUTTONDOWN:
+        if (d && d->toolbar_handle) { tb_show(d, 800); return 0; }
         SetCapture(hwnd);
         if (d) {
             d->toolbar_pressed = tb_hit(d, (int)(short)LOWORD(lp), (int)(short)HIWORD(lp));
@@ -4355,6 +4440,13 @@ static BOOL idd_video_enqueue_locked(VmDisplayIdd *d, const VideoHeader *vh, con
     return TRUE;
 }
 
+/* The frame channel dropped a moment ago (it had been up). */
+static BOOL idd_frame_just_lost(VmDisplayIdd *d)
+{
+    ULONGLONG lost = (ULONGLONG)d->frame_lost_tick;
+    return lost && GetTickCount64() - lost < 5000;
+}
+
 static DWORD WINAPI idd_recv_thread_proc(LPVOID param)
 {
     VmDisplayIdd *d = (VmDisplayIdd *)param;
@@ -4384,6 +4476,7 @@ static DWORD WINAPI idd_recv_thread_proc(LPVOID param)
        the VM screen if the display path goes inactive. */
     {
         SOCKET input_s = INVALID_SOCKET;
+        int quick_drops = 0;   /* drops in a row without a frame in between */
 
     while (!d->stop) {
         SOCKET s;
@@ -4416,18 +4509,28 @@ static DWORD WINAPI idd_recv_thread_proc(LPVOID param)
         /* Each step above can take seconds: stop promptly when closing. */
         if (d->stop) break;
 
-        /* Try to connect frame channel (VDD driver, GUID :0002) */
-        idd_log(d, L"Connecting to frame service...");
+        /* Try to connect frame channel (VDD driver, GUID :0002). Right
+           after the channel dropped (a display mode change makes the guest
+           driver restart its listener, which takes a fraction of a second)
+           it is tried again quickly and quietly, so the new picture arrives
+           as soon as the guest is ready. */
         {
-            GUID svc; hcs_service_guid(d->os_type, 2, &svc);
-            s = connect_to_hv_service(&d->runtime_id, &svc, 3000);
-        }
-        if (s == INVALID_SOCKET) {
-            int wait;
-            idd_log(d, L"Connection failed, retrying in 3s.");
-            for (wait = 0; wait < 3000 && !d->stop; wait += 500)
-                Sleep(500);
-            continue;
+            GUID svc;
+            BOOL quick = idd_frame_just_lost(d);
+            hcs_service_guid(d->os_type, 2, &svc);
+            if (!quick) idd_log(d, L"Connecting to frame service...");
+            s = connect_to_hv_service(&d->runtime_id, &svc, quick ? 300 : 3000);
+            if (s == INVALID_SOCKET) {
+                int wait;
+                if (quick) {
+                    Sleep(40);
+                } else {
+                    idd_log(d, L"Connection failed, retrying in 3s.");
+                    for (wait = 0; wait < 3000 && !d->stop; wait += 500)
+                        Sleep(500);
+                }
+                continue;
+            }
         }
 
         idd_log(d, L"Frame channel connected.");
@@ -4574,6 +4677,7 @@ static DWORD WINAPI idd_recv_thread_proc(LPVOID param)
                 }
                 ok = idd_video_enqueue_locked(d, &vh, recv_buf);
                 d->recv_count++;
+                quick_drops = 0;
                 LeaveCriticalSection(&d->frame_cs);
                 if (!ok) {
                     idd_log(d, L"Video backlog dropped, asking for a key frame.");
@@ -4754,6 +4858,7 @@ static DWORD WINAPI idd_recv_thread_proc(LPVOID param)
 
             d->frame_dirty = TRUE;
             d->recv_count++;
+            quick_drops = 0;
             LeaveCriticalSection(&d->frame_cs);
             if (!d->frame_connected) {
                 d->frame_connected = TRUE;
@@ -4794,9 +4899,13 @@ static DWORD WINAPI idd_recv_thread_proc(LPVOID param)
             idd_log(d, L"Input socket flagged dead, will reconnect.");
         }
 
-        /* Wait before reconnecting frame channel. Kept short: a display mode
-           change re-plugs the guest monitor and drops this channel. */
-        {
+        /* Wait before reconnecting frame channel. Kept very short at first:
+           a display mode change restarts the guest driver's side of this
+           channel, and the picture is back when it reconnects. A channel
+           that keeps dropping falls back to one try a second. */
+        if (++quick_drops <= 40) {
+            Sleep(30);
+        } else {
             int wait;
             for (wait = 0; wait < 1000 && !d->stop; wait += 250)
                 Sleep(250);
@@ -4944,7 +5053,7 @@ static DWORD WINAPI idd_window_thread_proc(LPVOID param)
         SetWindowPos(d->toolbar_hwnd, NULL, 0, 0, 0, 0,
                      SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         tb_add_tooltips(d);
-        tb_show(d, 4000);
+        tb_show(d, 2500);
     }
 
     /* Separate top-level log window */
@@ -5336,7 +5445,7 @@ static LRESULT CALLBACK idd_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             idd_update_relative_mouse(d);
             /* Adaptive: ask the guest for the new size once resizing settles. */
             if (d->res_choice == RES_ADAPTIVE && wp != SIZE_MINIMIZED)
-                SetTimer(hwnd, IDT_ADAPTIVE, ADAPTIVE_DEBOUNCE_MS, NULL);
+                SetTimer(hwnd, IDT_ADAPTIVE, d->input_sizing ? ADAPTIVE_DEBOUNCE_MS : 120, NULL);
             if (wp == SIZE_MINIMIZED) tb_hide(d);
             else tb_refresh(d);
         }
@@ -5631,9 +5740,18 @@ static LRESULT CALLBACK idd_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             d->mouse_in = TRUE;
             if (!d->relative_mouse && !d->cursor_visible)
                 idd_update_relative_mouse(d);
-            /* Pointer at the top edge: reveal the toolbar. */
-            if (!d->relative_mouse && (int)(short)HIWORD(lp) <= tb_scale(d, TB_TRIGGER_PX))
-                tb_show(d, 800);
+            /* Pointer at the top edge, near the middle, no button down
+               (not a drag or a click in the guest): show the handle. */
+            if (!d->relative_mouse && !d->mouse_buttons &&
+                !(wp & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON)) &&
+                (int)(short)HIWORD(lp) <= tb_scale(d, TB_TRIGGER_PX) && d->render_hwnd) {
+                RECT rr;
+                int dx;
+                GetClientRect(d->render_hwnd, &rr);
+                dx = (int)(short)LOWORD(lp) - rr.right / 2;
+                if (dx < 0) dx = -dx;
+                if (dx <= tb_scale(d, TB_TRIGGER_HALF)) tb_show_handle(d);
+            }
 
             if (!d->relative_mouse && !d->mouse_sync_pending && d->frame_width && d->frame_height) {
                 UINT vx, vy;
@@ -5667,6 +5785,7 @@ static LRESULT CALLBACK idd_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 
     /* ---- Mouse button/wheel forwarding (only when cursor is in render area) ---- */
     case WM_LBUTTONDOWN:
+        if (d) tb_on_guest_click(d);
         if (d && d->mouse_in) {
             if (d->render_hwnd) SetCapture(d->render_hwnd);
             send_input(d, INPUT_MOUSE_BUTTON, INPUT_BTN_LEFT, 1, 0);
@@ -5682,6 +5801,7 @@ static LRESULT CALLBACK idd_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
 
     case WM_RBUTTONDOWN:
+        if (d) tb_on_guest_click(d);
         if (d && d->mouse_in) {
             send_input(d, INPUT_MOUSE_BUTTON, INPUT_BTN_RIGHT, 1, 0);
             d->mouse_buttons |= 1u << INPUT_BTN_RIGHT;
@@ -5695,6 +5815,7 @@ static LRESULT CALLBACK idd_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
 
     case WM_MBUTTONDOWN:
+        if (d) tb_on_guest_click(d);
         if (d && d->mouse_in) {
             send_input(d, INPUT_MOUSE_BUTTON, INPUT_BTN_MIDDLE, 1, 0);
             d->mouse_buttons |= 1u << INPUT_BTN_MIDDLE;

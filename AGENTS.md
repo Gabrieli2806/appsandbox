@@ -174,8 +174,11 @@ Input types 0–14: mouse, keys, keyboard/mouse version queries, `SET_DISPLAY`
   `WM_NCACTIVATE`, painted by `vm_toolbar_paint.cpp` (Direct2D/DirectWrite,
   premultiplied alpha over the backdrop, WinUI dark-theme colour tokens,
   accent from the system palette). Without the backdrop it paints opaque.
-  It starts compact (frame rate, fullscreen, pin, a chevron that shows every
-  option). Its Display and More menus are WinUI MenuFlyouts (`fly_track`):
+  It stays out of the way: the pointer at the top edge near the middle (no
+  button down) shows only a small handle (`toolbar_handle`, `TBP_GRIP`);
+  resting on the handle or clicking it opens the bar, and a click in the
+  guest hides both. The bar starts compact (frame rate, fullscreen, pin, a
+  chevron that shows every option). Its Display and More menus are WinUI MenuFlyouts (`fly_track`):
   read from the window's HMENUs (the More menu is the system menu without
   the `SC_*` window commands), drawn by `tbp_paint_menu`, modal like
   `TrackPopupMenu` (own message loop on the window thread, mouse capture,
@@ -196,6 +199,13 @@ Input types 0–14: mouse, keys, keyboard/mouse version queries, `SET_DISPLAY`
   (they are created shareable) and copies only raw frames and the backdrop;
   it waits for the previous frame at the start of the next one
   (`dx12_frame_begin` before decoding), not after `Present`.
+- Display mode changes (adaptive resolution): the guest tears down and
+  re-creates the swap chain, and with it the driver's listener, so the frame
+  channel drops and the host reconnects. The driver's accept loop polls every
+  50 ms (the teardown waits for that thread) and the host retries the
+  connection every few tens of ms right after a drop (`idd_frame_just_lost`),
+  so the gap is a few hundred ms; the last picture stays up meanwhile. A
+  guest with an older driver takes about 3 s.
 - Adaptive backdrop: `g_ps_blur_hlsl` (dimmed, desaturated blurred cover +
   rounded picture with shadow and outline); the 16-float constant layout is
   documented above the shader and filled by `d3d_blend_consts` for both
