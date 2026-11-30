@@ -23,7 +23,7 @@ paths for them back.
 | `AppSandbox.sln` | Native solution (Debug/Release × x64/ARM64): host DLLs, guest tools, drivers |
 | `AppSandbox.vcxproj` | `appsandbox_host.dll`: the UI-thread logic, VM windows, local API, MCP server. C (`CompileAsC`); `vm_video_decode.cpp` is per-file C++ |
 | `AppSandboxCore.vcxproj` | `appsandbox_core.dll`: VM orchestration (C, `ASB_BUILDING_DLL`) |
-| `app/AppSandbox/` | `AppSandbox.exe`: the WinUI 3 shell (C#, .NET 10, Windows App SDK, self-contained) and its MSIX. Not in the solution: built with `dotnet build` (section 3). `Program.cs` (entry, UI thread), `MainWindow` (navigation, tray icon, notices, closing), `Services/` (`HostBridge` = P/Invoke to the host, `AppState` = what the host said, `VmActions`, `Dialogs`, `UiSettings`, `TrayIcon`), `Models/`, `Views/` (pages, dialogs, `TrayMenuWindow`, `McpSettingsCard`) |
+| `app/AppSandbox/` | `AppSandbox.exe`: the WinUI 3 shell (C#, .NET 11 inside the package, Windows App SDK as the shared `Microsoft.WindowsAppRuntime.1.8` framework) and its MSIX. Not in the solution: built with `dotnet build` (section 3). `Program.cs` (entry, UI thread), `MainWindow` (navigation, tray icon, notices, closing), `Services/` (`HostBridge` = P/Invoke to the host, `AppState` = what the host said, `VmActions`, `Dialogs`, `UiSettings`), `Models/`, `Views/` (pages, dialogs, `TrayMenuWindow`). Window, tray icon, theme, log, settings file and strings come from the `G2806.Common` package (local feed `..\packages`, `nuget.config`) |
 | `src/app_win/` | `host.c` / `host.h` (the DLL's entry points: instance lock, command line, `--headless`, start), `ui.c` (JSON commands from the shell, display windows, VM operations that wait, exit sequence), `ui_bridge.c` (messages to the shell, JSON helpers), `headless.c` (HTTP API), `mcp.c` (MCP server for AI agents, section 9) |
 | `src/backend_win/` | `asb_core.c` (orchestrator, `vms.cfg`), `hcs_vm.c` (HCS JSON, GPU-PV, Plan9 shares, hvsocket service table), `hcn_network.c`, `gpu_enum.c`, `disk_util.c` (new-VM staging), `guest_tools.c` (offline guest update), `snapshot.c`, `vm_agent.c` (agent channel), `vm_exec.c` (guest command channel: run a command, copy files), `asb_display.c` (frame reader without a window, used by the MCP screenshot), `vm_display_idd.c` (viewer window), `vm_toolbar_paint.cpp` (its toolbar), `vm_video_decode.cpp` (H.264/HEVC decode), `vm_clipboard.c`, `vm_ssh_proxy.c`, `prereq.c` |
 | `src/core/` | Shared by host and guest: `protocol.h` (input packets), `asb_display_protocol.h`, `asb_exec_protocol.h` (guest command channel), `asb_events.*`, `asb_types.h`, `asb_vm_id.h` |
@@ -49,7 +49,7 @@ Stale, ignore: `tools/agent/build.cmd`, `tools/agent/deploy.bat`, the
   `msbuild AppSandbox.sln /p:Configuration=Release /p:Platform=x64`.
   Output: `bin\Release\` (`appsandbox_host.dll`, `appsandbox_core.dll`,
   `iso-patch.exe`, `resources\` guest exes, `drivers\`).
-- App: .NET 10 SDK. `dotnet build app\AppSandbox\AppSandbox.csproj -c Release
+- App: .NET 11 SDK. `dotnet build app\AppSandbox\AppSandbox.csproj -c Release
   -p:Platform=x64` (build the csproj, never the solution). It takes the
   native files from `bin\Release` (`-p:AsbStage=<folder>` for another one)
   and makes an unsigned MSIX under `app\AppSandbox\AppPackages`; add
@@ -58,6 +58,9 @@ Stale, ignore: `tools/agent/build.cmd`, `tools/agent/deploy.bat`, the
   a.b.c.d -OutDir out` builds the app, signs the package with a test
   certificate and writes `Install-AppSandbox.ps1` (run elevated; it trusts
   the certificate and installs or updates). The app must not be running.
+  There is no `install-dev.ps1` here (the other G2806 apps have one): this
+  script is the install path. The app stays on G2806.Common 0.9.7 on
+  purpose; do not bump it with the other apps.
 - Without the WDK (drivers cannot be built): build the user-mode projects one
   by one with `/p:PlatformToolset=v145` (Build Tools 2026) into a scratch
   folder, put them over the unzipped `drivers\` + `resources\` of the last
@@ -67,6 +70,8 @@ Stale, ignore: `tools/agent/build.cmd`, `tools/agent/deploy.bat`, the
   messages instead of starting the host (`HostBridge.Start`), and
   `ASB_UI_PAGE` (`settings`, `activity`, `create`, `tray`, `vm:<id>|<section>`,
   `edit:<id>`) opens a page; start it with `__COMPAT_LAYER=RunAsInvoker`.
+  `ASB_LANG=es` (any build, exe started from the package folder) starts the
+  shell in that language; a start without it goes back to the Windows one.
 - Drivers are **test-signed** per build; the `.cer` is extracted and must ship
   next to them (App Sandbox enables test signing in the guest).
 - Version: `Directory.Build.props` (`AsbVersionMajor/Minor/Patch/Revision`).
@@ -299,13 +304,18 @@ callback)` and `asb_host_command(json)`.
   queues them (WinUI shows one at a time), so never open one from inside
   another: use a flyout.
 - **Design**: the shell follows the owner's other WinUI apps (GCapture,
-  InputMapper, GMic, GDeck): the shared styles in `App.xaml`
-  (`PageIconTileStyle`, `CardStyle`, `SectionLabelStyle`, `RowGlyphStyle`,
-  `TrayMenuItemStyle`…), `TitleBar` + `NavigationView`, pages in a
+  InputMapper, GMic, GDeck) through their shared library, the `G2806.Common`
+  package: its styles (merged in `App.xaml`: `PageIconTileStyle`, `CardStyle`,
+  `SectionLabelStyle`, `RowGlyphStyle`, `TrayMenuItemStyle`…; `App.xaml`
+  keeps only `VmTileStyle`), the theme and backdrop (`ThemeService`), the
+  tray icon, the log (`shell.log`), `shell.json`, the strings (`Loc`), and
+  the Settings rows for appearance, About and AI agents (`McpSettingsCard`,
+  filled from the host). `TitleBar` + `NavigationView`, pages in a
   `ScrollViewer Padding="36,24,36,24"`, one card per setting row, Segoe
   Fluent glyphs, Mica by default, and the notification-area menu as a small
   acrylic WinUI window (`TrayMenuWindow`; one click opens it, a double click
-  the app). `McpSettingsCard.cs` is the same file in every app.
+  the app). The library's `Dialogs` is only called from the app's own
+  `Dialogs` class (its queue keeps host alerts).
 - Long VM operations (force stop, delete, shut down) run on a worker thread
   in the host and answer with `notice`/`createResult`/`exitProgress`
   messages. The core starts on a worker thread: `ui.c` names its thread with
@@ -329,7 +339,7 @@ Lets an AI agent (Claude Code, Codex, Claude Desktop…) use App Sandbox as a
 disposable, GPU-capable sandbox — in particular to test drivers and other
 low-level things in a VM: copy a driver in, load it, see whether the guest
 bugchecked, read the result, go back to a snapshot, try again. It follows
-the contract shared by the owner's apps (`..\CLAUDE.md`, section "MCP");
+the contract shared by the owner's apps (`..\CLAUDE.md`, section "MCP", and `..\docs\mcp-contrato.md`);
 `python ..\tools\mcp-check.py appsandbox` checks it against the running app.
 
 - **Endpoint**: `POST http://127.0.0.1:47841/mcp`, server name `appsandbox`.
@@ -493,44 +503,12 @@ the contract shared by the owner's apps (`..\CLAUDE.md`, section "MCP");
 
 ## 10. Other roadmap items
 
-### Drag and drop files into the VM window ("Inbox")
-
-Drop files from the host onto the VM window; they are copied into an
-**Inbox** folder in the guest (e.g. `C:\Users\<user>\Desktop\Inbox`), and
-the folder opens when the copy finishes.
-
-- **Host, receiving the drop**: `vm_display_idd.c` calls `DragAcceptFiles`
-  on the VM window and handles `WM_DROPFILES` (`DragQueryFileW`). App
-  Sandbox runs elevated, and UIPI blocks drops from the non-elevated
-  Explorer: allow them with `ChangeWindowMessageFilterEx` for
-  `WM_DROPFILES`, `WM_COPYDATA` and `WM_COPYGLOBALDATA (0x0049)`. OLE
-  `IDropTarget` does not work across integrity levels; use `WM_DROPFILES`.
-  Folders are walked recursively, and the relative paths are kept.
-- **Transport**: reuse the clipboard file transfer (`vm_clipboard.c`,
-  FILE_DATA messages, 1 MiB chunks, host→guest channel 5) with a new
-  "deliver to Inbox" message type. Alternatively add an agent command on
-  channel 1. Either way, bump the protocol and ignore the message on old
-  guests (rule 5.1).
-- **Guest**: the receiver writes to a temporary name and renames it when
-  done, resolves name clashes (`name (2).ext`), refuses `..` and absolute
-  paths, and creates the Inbox in the interactive user's profile (the
-  clipboard SYSTEM writer must resolve that user's desktop).
-- **UX**:
-  - Show a drop overlay on the window while dragging over it.
-  - Show progress in the floating toolbar, with a cancel option.
-  - Write a log line per batch.
-  - Set limits: warn above a few GB, and stop if the guest disk is low.
-- **Security**: one direction only (host→guest), and only for files the
-  user dropped. The guest can never ask the host for files. No change to
-  what the guest can read on the host.
-
-
+- Drag and drop files into the VM window ("Inbox"): design in
+  `docs/INBOX_DESIGN.md`. Read it before starting that feature.
 - Controllers: bundle ViGEmBus (license OK, BSD-3; needs owner approval),
   rumble back channel (needs a host reader on ch3), PlayStation controllers
   (host HID/GameInput), stats overlay (FPS, encode/decode time, bit rate).
 - Secure shared folders (read-only or allow-listed).
-- Localisation (Spanish UI): the shell's strings are in code and XAML; the
-  owner's other apps use `Strings\<language>\Resources.resw` with `x:Uid`.
 - Start with Windows: the other apps use a `windows.startupTask`; an
   elevated app is not started that way (Windows shows no UAC prompt at
   sign-in), so it needs a scheduled task with highest privileges.
@@ -567,24 +545,8 @@ agent. Keep it short and current.
 - **Local checks**: the native user-mode projects build with Build Tools 2026
   (`/p:PlatformToolset=v145`); the drivers need the WDK (CI only). The owner
   tests on real hardware.
-- **Done recently** (test-build-27 to 29): adaptive-resize look (rounded
-  picture, shadow, dimmed blur); viewer teardown/use-after-free and
-  GPU-reset recovery; Settings → Folders and logs, About; exit confirmation
-  with running VMs; worker-thread VM ops; WebView2 lockdown and
-  ProcessFailed handling; core fixes (export/import, ISO auto-detach,
-  snapshots, data/VM-folder ACLs, private-namespace instance lock);
-  clipboard hardening; Store packaging + `docs/RELEASE_CHECKLIST.md`;
-  guest agent: Windows GPU-PV 0x3B crash workaround (feature overrides),
-  bugcheck reports, log rotation, VDD HIGH GPU priority; D3D12 reads decoded
-  frames in place.
-- **Stability pass** (after test-build-30): guest state (`vm.vmgs`) stays in
-  the VM folder across snapshots; unreadable `vms.cfg` no longer overwritten;
-  stop/delete vs. HCS exit callback; re-entrant `reconcile_displays`; headless
-  API loop survives a dropped request; viewer (swap chain sized at open, one
-  queued frame message, cross-thread log posted); clipboard and agent socket
-  teardown; `Install-AppSandbox.ps1` installs its exact package. The host
-  projects build locally with Build Tools 2026: add
-  `/p:PlatformToolset=v145` (drivers still need the WDK, CI only).
+- **History**: what earlier test builds and the stability pass changed is in
+  `docs/HISTORY.md`.
 - **MCP server** (section 9): the lifecycle tools, `run_command`, the file
   copies, `get_guest_crash` and the de-elevated host file access were
   verified in the real app on a Windows 11 VM. Added after that and only
@@ -628,7 +590,7 @@ agent. Keep it short and current.
   - Not done: shortcuts by VM id (`--vm-id`), Start-menu shortcuts under
     MSIX (`FOLDERID_CommonPrograms` when packaged), theme following Windows
     by default, x64-on-ARM64 start-up check, per-OS RAM minimum, cancel for
-    long operations, the shell's strings in `.resw` (Spanish), start with
+    long operations, start with
     Windows (scheduled task), trimming the WebView2 / ONNX files the Windows
     App SDK metapackage brings into the package.
 - **Owner decisions** (see `docs/RELEASE_CHECKLIST.md`): product name and
