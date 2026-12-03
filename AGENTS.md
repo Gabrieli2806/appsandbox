@@ -272,8 +272,12 @@ and confirms:
   posts `WM_IDD_USB_DONE`). The shell has no part in it.
 - Attach = `usbipd bind` on the host, then `usbip attach -r <NAT gateway>
   -b <bus id> --once` in the guest (`--receive-mode low-latency` for input
-  devices). Detach = `usbipd unbind`, which also takes the device from the
-  guest. A device is only shared while a VM has it: devices this app bound
+  devices). When that fails (a program on this PC has the device open and
+  Windows vetoes its removal: Steam or the GameInput service with a
+  controller receiver, RGB tools), `attach_forced` binds with `--force` and
+  re-plugs the device by cycling its hub port (`IOCTL_USB_HUB_CYCLE_PORT`),
+  which cannot be vetoed; never for storage (`is_storage`). Detach =
+  `usbipd unbind`, which also takes the device from the guest. A device is only shared while a VM has it: devices this app bound
   that no client holds are unbound when the list is next read
   (`release_idle`) and all of them when the app exits
   (`vm_usb_release_all`). Needs the VM on the NAT network.
@@ -286,8 +290,10 @@ and confirms:
 - Checked: listing, download and checks, refusal of a wrong hash and of a
   bad bus id (harness around the real `vm_usb.c`); the guest client
   installed silently and reaches the host's usbipd over the NAT gateway.
-  **Not yet checked: a real attach** (bind needs the elevated app with this
-  code), detach, and the menu in the real window.
+  By hand with the same commands, elevated: a microphone, and a Steam
+  Controller receiver through the forced bind and port cycle, appeared in
+  the guest and went back to the PC. The owner used the menu in the real
+  window. Not yet checked in the app itself: the forced path.
 - Not done: MCP tools for it, a list in the shell's VM page, remembering
   devices to reconnect at VM start, VMs on other network modes.
 

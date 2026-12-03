@@ -21,6 +21,10 @@
 #include <wintrust.h>
 #include <softpub.h>
 #include <bcrypt.h>
+#include <cfgmgr32.h>
+#include <initguid.h>
+#include <usbiodef.h>
+#include <usbioctl.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -32,6 +36,7 @@
 #pragma comment(lib, "wintrust.lib")
 #pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "user32.lib")
+#pragma comment(lib, "cfgmgr32.lib")
 
 /* ---- What gets installed ---- */
 
@@ -313,6 +318,7 @@ BOOL vm_usb_list(VmUsbList *out)
                 json_string(p, end, "Description", text, sizeof(text));
                 to_wide(text, d->description, ARRAYSIZE(d->description));
                 json_string(p, end, "InstanceId", text, sizeof(text));
+                to_wide(text, d->instance_id, ARRAYSIZE(d->instance_id));
                 vid_pid_of(text, d->vid_pid, ARRAYSIZE(d->vid_pid));
                 d->shared = json_string(p, end, "PersistedGuid", text, sizeof(text));
                 d->attached = json_string(p, end, "ClientIPAddress", text, sizeof(text));
@@ -404,17 +410,150 @@ BOOL vm_usb_guest_ready(const AsbGuestTarget *vm)
     return yes;
 }
 
+/* ---- A device this PC will not let go of ---- */
+
+/* The device, or one of the devices under it, is a disk (its driver is
+   USBSTOR or UASPStor). Taking a disk away while this PC uses it loses data. */
+static BOOL is_storage(const wchar_t *instance_id)
+{
+    DEVINST dev;
+    wchar_t service[64];
+    ULONG size = sizeof(service), type = 0;
+    if (CM_Locate_DevNodeW(&dev, (DEVINSTID_W)instance_id, CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS)
+        return FALSE;
+    if (CM_Get_DevNode_Registry_PropertyW(dev, CM_DRP_SERVICE, &type, service, &size, 0) != CR_SUCCESS)
+        return FALSE;
+    return _wcsicmp(service, L"USBSTOR") == 0 || _wcsicmp(service, L"UASPStor") == 0;
+}
+
+/* Re-plug the device without touching it: ask its hub to cycle the port.
+   To this PC that is the device being pulled out and put back, so programs
+   that had it open lose it and the driver chosen by a forced bind loads. */
+static BOOL cycle_port(const wchar_t *instance_id)
+{
+    DEVINST dev, hub;
+    wchar_t hub_id[MAX_DEVICE_ID_LEN], *paths = NULL;
+    ULONG port = 0, size = sizeof(port), type = 0, len = 0;
+    USB_CYCLE_PORT_PARAMS p;
+    HANDLE h;
+    DWORD got = 0;
+    BOOL ok = FALSE;
+
+    if (CM_Locate_DevNodeW(&dev, (DEVINSTID_W)instance_id, CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS ||
+        CM_Get_DevNode_Registry_PropertyW(dev, CM_DRP_ADDRESS, &type, &port, &size, 0) != CR_SUCCESS ||
+        CM_Get_Parent(&hub, dev, 0) != CR_SUCCESS ||
+        CM_Get_Device_IDW(hub, hub_id, ARRAYSIZE(hub_id), 0) != CR_SUCCESS)
+        return FALSE;
+    if (CM_Get_Device_Interface_List_SizeW(&len, (LPGUID)&GUID_DEVINTERFACE_USB_HUB, hub_id,
+                                           CM_GET_DEVICE_INTERFACE_LIST_PRESENT) != CR_SUCCESS || len < 2)
+        return FALSE;
+    paths = (wchar_t *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, len * sizeof(wchar_t));
+    if (!paths) return FALSE;
+    if (CM_Get_Device_Interface_ListW((LPGUID)&GUID_DEVINTERFACE_USB_HUB, hub_id, paths, len,
+                                      CM_GET_DEVICE_INTERFACE_LIST_PRESENT) == CR_SUCCESS && paths[0]) {
+        h = CreateFileW(paths, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+        if (h != INVALID_HANDLE_VALUE) {
+            ZeroMemory(&p, sizeof(p));
+            p.ConnectionIndex = port;
+            ok = DeviceIoControl(h, IOCTL_USB_HUB_CYCLE_PORT, &p, sizeof(p), &p, sizeof(p), &got, NULL);
+            CloseHandle(h);
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, paths);
+    return ok;
+}
+
+/* The device at bus_id as usbipd sees it now. */
+static BOOL find_device(const wchar_t *bus_id, VmUsbDevice *out)
+{
+    VmUsbList *list = (VmUsbList *)HeapAlloc(GetProcessHeap(), 0, sizeof(VmUsbList));
+    BOOL found = FALSE;
+    int i;
+    if (!list) return FALSE;
+    if (vm_usb_list(list)) {
+        for (i = 0; i < list->count && !found; i++) {
+            if (wcscmp(list->dev[i].bus_id, bus_id) == 0) {
+                *out = list->dev[i];
+                found = TRUE;
+            }
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, list);
+    return found;
+}
+
+static BOOL guest_attach(const AsbGuestTarget *vm, const char *gateway, const wchar_t *bus,
+                         BOOL low_latency, wchar_t *why, size_t why_chars)
+{
+    char cmd[320];
+    AsbGuestResult r;
+    BOOL ok;
+    sprintf_s(cmd, sizeof(cmd), "\"" GUEST_USBIP_EXE "\" attach -r %s -b %S --once%s",
+              gateway, bus, low_latency ? " --receive-mode low-latency" : "");
+    ZeroMemory(&r, sizeof(r));
+    ok = asb_guest_exec(vm, cmd, NULL, 0, 45000, 16384, &r) == ASB_GUEST_OK && r.exit_code == 0 && !r.timed_out;
+    if (!ok && why && why_chars) {
+        const char *text = (r.err && r.err[0]) ? r.err : (r.out && r.out[0]) ? r.out : r.message;
+        to_wide(text ? text : "", why, why_chars);
+    }
+    asb_guest_free(&r);
+    return ok;
+}
+
+/* Second try for a device a program on this PC keeps open: bind it forced
+   and re-plug it, then attach. The device is already unbound. */
+static BOOL attach_forced(const AsbGuestTarget *vm, const char *gateway, const wchar_t *bus,
+                          BOOL low_latency, wchar_t *msg, size_t msg_chars)
+{
+    VmUsbDevice dev;
+    wchar_t args[64], why[400] = L"";
+    DWORD code = 1;
+    int i;
+
+    if (!find_device(bus, &dev) || !dev.instance_id[0]) {
+        set_msg(msg, msg_chars, L"The device is no longer plugged into this PC.");
+        return FALSE;
+    }
+    if (is_storage(dev.instance_id)) {
+        set_msg(msg, msg_chars, L"This PC is still using the drive, so it was not taken away. "
+                L"Close the programs and windows that use it and try again.");
+        return FALSE;
+    }
+    ui_log(L"USB: %s is held by a program on this PC; taking it with a forced bind.", bus);
+    swprintf_s(args, ARRAYSIZE(args), L"bind --force --busid %s", bus);
+    if (!run_usbipd(args, 60000, NULL, 0, &code) || code != 0) {
+        set_msg(msg, msg_chars, L"usbipd-win could not take the device (forced bind failed, code %lu).", code);
+        return FALSE;
+    }
+    bound_add(bus);
+    if (!cycle_port(dev.instance_id))
+        ui_log(L"USB: the port of %s could not be cycled; unplug the device and plug it in again.", bus);
+    /* It comes back within a second or two; the guest is told once usbipd
+       lists it again. */
+    for (i = 0; i < 20; i++) {
+        Sleep(500);
+        if (i >= 3 && find_device(bus, &dev)) break;
+    }
+    if (guest_attach(vm, gateway, bus, low_latency, why, ARRAYSIZE(why))) {
+        ui_log(L"USB: %s connected to \"%s\" (forced).", bus, vm->name);
+        return TRUE;
+    }
+    usbipd_unbind(bus);
+    bound_remove(bus);
+    set_msg(msg, msg_chars, L"The VM could not connect the device, also after taking it from the "
+            L"programs of this PC.\n\n%s", why);
+    return FALSE;
+}
+
 /* ---- Attach / detach ---- */
 
 BOOL vm_usb_attach(const AsbGuestTarget *vm, const char *guest_ip, const wchar_t *bus_id,
                    BOOL low_latency, wchar_t *msg, size_t msg_chars)
 {
-    wchar_t bus[16], args[64];
-    char gateway[32], cmd[320];
+    wchar_t bus[16], args[64], why[400] = L"";
+    char gateway[32];
     const char *dot;
-    AsbGuestResult r;
     DWORD code = 1;
-    BOOL ok;
 
     if (!clean_bus_id(bus_id, bus, ARRAYSIZE(bus))) {
         set_msg(msg, msg_chars, L"That is not a USB port of this PC.");
@@ -445,24 +584,15 @@ BOOL vm_usb_attach(const AsbGuestTarget *vm, const char *guest_ip, const wchar_t
         return FALSE;
     }
     bound_add(bus);
-
-    sprintf_s(cmd, sizeof(cmd), "\"" GUEST_USBIP_EXE "\" attach -r %s -b %S --once%s",
-              gateway, bus, low_latency ? " --receive-mode low-latency" : "");
-    ZeroMemory(&r, sizeof(r));
-    ok = asb_guest_exec(vm, cmd, NULL, 0, 45000, 16384, &r) == ASB_GUEST_OK && r.exit_code == 0 && !r.timed_out;
-    if (!ok) {
-        wchar_t why[400] = L"";
-        const char *text = (r.err && r.err[0]) ? r.err : (r.out && r.out[0]) ? r.out : r.message;
-        to_wide(text ? text : "", why, ARRAYSIZE(why));
-        set_msg(msg, msg_chars, L"The VM could not connect the device.\n\n%s%s", why,
-                why[0] ? L"" : L"If the USB client was installed a moment ago, restart the VM and try again.");
-        usbipd_unbind(bus);
-        bound_remove(bus);
-    } else {
+    if (guest_attach(vm, gateway, bus, low_latency, why, ARRAYSIZE(why))) {
         ui_log(L"USB: %s connected to \"%s\".", bus, vm->name);
+        return TRUE;
     }
-    asb_guest_free(&r);
-    return ok;
+    /* Most often: a program on this PC has the device open and Windows will
+       not take it from that program. */
+    usbipd_unbind(bus);
+    bound_remove(bus);
+    return attach_forced(vm, gateway, bus, low_latency, msg, msg_chars);
 }
 
 BOOL vm_usb_detach(const wchar_t *bus_id, wchar_t *msg, size_t msg_chars)

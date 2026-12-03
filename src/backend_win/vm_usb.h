@@ -12,6 +12,12 @@
  * attach binds it and tells the guest to import it from the host's NAT
  * address; detach unbinds it, which also takes it away from the guest.
  *
+ * Windows refuses to hand over a device that a program on this PC has open
+ * (a game controller receiver held by Steam or the GameInput service, an RGB
+ * tool's device). Attach then binds it "forced" (usbipd's own driver takes
+ * the device) and re-plugs it by cycling its hub port, which no program can
+ * veto; see attach_forced. Storage devices are never taken that way.
+ *
  * vm_usb_list is quick (one usbipd.exe run, about 60 ms). The attach, detach
  * and setup calls block for seconds: call them from a worker thread.
  */
@@ -27,6 +33,7 @@ typedef struct {
     wchar_t bus_id[16];         /* usbipd's name for the port, e.g. "1-12" */
     wchar_t description[160];
     wchar_t vid_pid[12];        /* "046d:c539", or empty */
+    wchar_t instance_id[200];   /* device instance id on this PC ("USB\VID_...\serial") */
     BOOL    shared;             /* bound in usbipd */
     BOOL    attached;           /* a client has it */
     wchar_t client[48];         /* that client's IP address */
