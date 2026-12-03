@@ -18,6 +18,7 @@
 #include "vm_display.h"
 #include "vm_display_idd.h"
 #include "vm_agent.h"
+#include "vm_usb.h"
 #include "ui_bridge.h"
 #include "prereq.h"
 #include "asb_paths.h"
@@ -3710,6 +3711,7 @@ static LRESULT main_wnd_proc_handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             safe_destroy_rdp(i);
             safe_destroy_idd(i);
         }
+        vm_usb_release_all();   /* USB devices shared with VMs go back to this PC */
         if (!worker_stuck) asb_cleanup();
         g_hwnd_main = NULL;
         /* The shell closes its window and ends the process. */

@@ -1,0 +1,710 @@
+/*
+ * vm_usb.c -- USB passthrough over USB/IP. See vm_usb.h.
+ *
+ * Trust:
+ *   - usbipd.exe is only ever started from its folder under Program Files,
+ *     which only administrators can write to.
+ *   - The two installers are downloaded from their GitHub release by exact
+ *     version and accepted only when the SHA-256 matches the value below and
+ *     the Authenticode signature is valid. The file stays open without write
+ *     or delete sharing from the check until the installer has finished, so
+ *     it cannot be swapped in between.
+ *   - Bus ids from the caller are reduced to digits, '-' and '.' before they
+ *     reach a command line.
+ *   - After installing usbipd-win its firewall rule (TCP 3240 from every
+ *     local subnet) is narrowed to App Sandbox's NAT networks.
+ */
+
+#include <winsock2.h>
+#include <windows.h>
+#include <winhttp.h>
+#include <wintrust.h>
+#include <softpub.h>
+#include <bcrypt.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "vm_usb.h"
+#include "asb_core.h"
+#include "ui.h"
+
+#pragma comment(lib, "winhttp.lib")
+#pragma comment(lib, "wintrust.lib")
+#pragma comment(lib, "bcrypt.lib")
+#pragma comment(lib, "user32.lib")
+
+/* ---- What gets installed ---- */
+
+#if defined(_M_ARM64)
+#define USBIPD_URL    L"https://github.com/dorssel/usbipd-win/releases/download/v5.3.0/usbipd-win_5.3.0_arm64.msi"
+#define USBIPD_SHA256 "efd7c4eb99b144c1623e616064a7b262f83d0994b0d7fde16c95d4b07528b24d"
+#define USBIP_URL     L"https://github.com/vadimgrn/usbip-win2/releases/download/v.0.9.8.1/USBip-0.9.8.1-arm64.exe"
+#define USBIP_SHA256  "cab7ff97f79275eeb5c5b8bb2eb3111ff6b6c4eead07d9bec9be5bd1e3a35800"
+#else
+#define USBIPD_URL    L"https://github.com/dorssel/usbipd-win/releases/download/v5.3.0/usbipd-win_5.3.0_x64.msi"
+#define USBIPD_SHA256 "1c984914aec944de19b64eff232421439629699f8138e3ddc29301175bc6d938"
+#define USBIP_URL     L"https://github.com/vadimgrn/usbip-win2/releases/download/v.0.9.8.1/USBip-0.9.8.1-x64.exe"
+#define USBIP_SHA256  "38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a"
+#endif
+
+#define GUEST_USBIP_EXE   "C:\\Program Files\\USBip\\usbip.exe"
+#define GUEST_SETUP_PATH  "C:\\Windows\\Temp\\AppSandbox\\USBip-setup.exe"
+
+/* The NAT networks App Sandbox uses (hcn_network.c). */
+#define NAT_SUBNETS L"192.168.42.0/24,192.168.142.0/24"
+
+/* ---- Devices this app shared ---- */
+
+typedef struct { wchar_t bus_id[16]; ULONGLONG since; } BoundDevice;
+static SRWLOCK     g_bound_lock = SRWLOCK_INIT;
+static BoundDevice g_bound[VM_USB_MAX_DEVICES];
+static int         g_bound_count;
+
+/* A device shared less than this ago may still be on its way to the guest. */
+#define BOUND_GRACE_MS 20000
+
+static void bound_add(const wchar_t *bus_id)
+{
+    int i;
+    AcquireSRWLockExclusive(&g_bound_lock);
+    for (i = 0; i < g_bound_count; i++)
+        if (wcscmp(g_bound[i].bus_id, bus_id) == 0) break;
+    if (i == g_bound_count && g_bound_count < VM_USB_MAX_DEVICES) g_bound_count++;
+    if (i < g_bound_count) {
+        wcscpy_s(g_bound[i].bus_id, ARRAYSIZE(g_bound[i].bus_id), bus_id);
+        g_bound[i].since = GetTickCount64();
+    }
+    ReleaseSRWLockExclusive(&g_bound_lock);
+}
+
+static void bound_remove(const wchar_t *bus_id)
+{
+    int i;
+    AcquireSRWLockExclusive(&g_bound_lock);
+    for (i = 0; i < g_bound_count; i++) {
+        if (wcscmp(g_bound[i].bus_id, bus_id) == 0) {
+            g_bound[i] = g_bound[--g_bound_count];
+            break;
+        }
+    }
+    ReleaseSRWLockExclusive(&g_bound_lock);
+}
+
+/* ---- Small helpers ---- */
+
+static void set_msg(wchar_t *msg, size_t chars, const wchar_t *fmt, ...)
+{
+    va_list ap;
+    if (!msg || !chars) return;
+    va_start(ap, fmt);
+    _vsnwprintf_s(msg, chars, _TRUNCATE, fmt, ap);
+    va_end(ap);
+}
+
+/* Digits, '-' and '.' only ("1-12", "2-3.1"): safe on a command line. */
+static BOOL clean_bus_id(const wchar_t *in, wchar_t *out, size_t chars)
+{
+    size_t n = 0;
+    if (!in || !in[0]) return FALSE;
+    for (; in[n]; n++) {
+        if (n + 1 >= chars) return FALSE;
+        if (!((in[n] >= L'0' && in[n] <= L'9') || in[n] == L'-' || in[n] == L'.')) return FALSE;
+        out[n] = in[n];
+    }
+    out[n] = 0;
+    return TRUE;
+}
+
+static BOOL usbipd_path(wchar_t *path, size_t chars)
+{
+    DWORD n = ExpandEnvironmentStringsW(L"%ProgramW6432%\\usbipd-win\\usbipd.exe", path, (DWORD)chars);
+    if (!n || n > chars || path[0] == L'%')
+        n = ExpandEnvironmentStringsW(L"%ProgramFiles%\\usbipd-win\\usbipd.exe", path, (DWORD)chars);
+    if (!n || n > chars) return FALSE;
+    return GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
+}
+
+BOOL vm_usb_host_ready(void)
+{
+    wchar_t path[MAX_PATH];
+    return usbipd_path(path, ARRAYSIZE(path));
+}
+
+/* Run a program without a window and wait for it. out (may be NULL) gets
+   its standard output, NUL-terminated. FALSE when it could not be started
+   or did not end in time (it is ended then). */
+static BOOL run_program(const wchar_t *exe, const wchar_t *args, DWORD timeout_ms,
+                        char *out, size_t out_bytes, DWORD *exit_code)
+{
+    wchar_t cmd[2048];
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, TRUE };
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    HANDLE rd = NULL, wr = NULL, nul;
+    size_t used = 0;
+    ULONGLONG deadline = GetTickCount64() + timeout_ms;
+    BOOL ok = FALSE;
+
+    if (out && out_bytes) out[0] = 0;
+    if (exit_code) *exit_code = (DWORD)-1;
+    if (swprintf_s(cmd, ARRAYSIZE(cmd), L"\"%s\" %s", exe, args) < 0) return FALSE;
+    if (!CreatePipe(&rd, &wr, &sa, 0)) return FALSE;
+    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+    nul = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                      &sa, OPEN_EXISTING, 0, NULL);
+
+    ZeroMemory(&si, sizeof(si));
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = nul;
+    si.hStdOutput = wr;
+    si.hStdError = nul;
+    ZeroMemory(&pi, sizeof(pi));
+    if (CreateProcessW(exe, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+        CloseHandle(wr);
+        wr = NULL;
+        for (;;) {
+            DWORD avail = 0, got = 0;
+            char buf[4096];
+            if (PeekNamedPipe(rd, NULL, 0, NULL, &avail, NULL) && avail) {
+                if (!ReadFile(rd, buf, sizeof(buf), &got, NULL) || !got) break;
+                if (out && used + 1 < out_bytes) {
+                    size_t take = got;
+                    if (take > out_bytes - 1 - used) take = out_bytes - 1 - used;
+                    memcpy(out + used, buf, take);
+                    used += take;
+                    out[used] = 0;
+                }
+                continue;
+            }
+            if (WaitForSingleObject(pi.hProcess, 30) == WAIT_OBJECT_0) {
+                /* Ended: take what is left in the pipe. */
+                if (!(PeekNamedPipe(rd, NULL, 0, NULL, &avail, NULL) && avail)) { ok = TRUE; break; }
+                continue;
+            }
+            if (GetTickCount64() > deadline) { TerminateProcess(pi.hProcess, 1); break; }
+        }
+        if (ok && exit_code) GetExitCodeProcess(pi.hProcess, exit_code);
+        CloseHandle(pi.hProcess);
+        CloseHandle(pi.hThread);
+    }
+    if (wr) CloseHandle(wr);
+    if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
+    CloseHandle(rd);
+    return ok;
+}
+
+static BOOL run_usbipd(const wchar_t *args, DWORD timeout_ms, char *out, size_t out_bytes, DWORD *exit_code)
+{
+    wchar_t exe[MAX_PATH];
+    if (!usbipd_path(exe, ARRAYSIZE(exe))) return FALSE;
+    return run_program(exe, args, timeout_ms, out, out_bytes, exit_code);
+}
+
+/* ---- usbipd state (JSON) ---- */
+
+/* The value of "key" inside [obj, end): a string (unescaped into out) is
+   TRUE, null or anything else FALSE. */
+static BOOL json_string(const char *obj, const char *end, const char *key, char *out, size_t out_bytes)
+{
+    char pat[64];
+    const char *p;
+    size_t n = 0;
+    out[0] = 0;
+    sprintf_s(pat, sizeof(pat), "\"%s\"", key);
+    for (p = obj; (p = strstr(p, pat)) != NULL && p < end; p += strlen(pat)) {
+        const char *q = p + strlen(pat);
+        while (q < end && (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n')) q++;
+        if (q >= end || *q != ':') continue;   /* the text was a value, not a key */
+        q++;
+        while (q < end && (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n')) q++;
+        if (q >= end || *q != '"') return FALSE;
+        for (q++; q < end && *q != '"'; q++) {
+            char c = *q;
+            if (c == '\\' && q + 1 < end) {
+                q++;
+                c = *q;
+                if (c == 'n' || c == 'r' || c == 't') c = ' ';
+                else if (c == 'u' && q + 4 < end) {
+                    /* \uXXXX: keep ASCII, anything else becomes '?'. */
+                    unsigned v = 0;
+                    int k;
+                    for (k = 1; k <= 4; k++) {
+                        char h = q[k];
+                        v = v * 16 + (h >= '0' && h <= '9' ? (unsigned)(h - '0')
+                                      : h >= 'a' && h <= 'f' ? (unsigned)(h - 'a' + 10)
+                                      : h >= 'A' && h <= 'F' ? (unsigned)(h - 'A' + 10) : 0u);
+                    }
+                    q += 4;
+                    c = (v >= 0x20 && v < 0x7F) ? (char)v : '?';
+                }
+            }
+            if (n + 1 < out_bytes) out[n++] = c;
+        }
+        out[n] = 0;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/* The end of the JSON object that starts at p ('{'), strings skipped. */
+static const char *json_object_end(const char *p)
+{
+    int depth = 0;
+    BOOL in_str = FALSE;
+    for (; *p; p++) {
+        if (in_str) {
+            if (*p == '\\' && p[1]) p++;
+            else if (*p == '"') in_str = FALSE;
+        } else if (*p == '"') in_str = TRUE;
+        else if (*p == '{') depth++;
+        else if (*p == '}' && --depth == 0) return p + 1;
+    }
+    return p;
+}
+
+static void to_wide(const char *utf8, wchar_t *out, size_t chars)
+{
+    if (!MultiByteToWideChar(CP_UTF8, 0, utf8, -1, out, (int)chars)) out[0] = 0;
+    out[chars - 1] = 0;
+}
+
+/* "USB\VID_046D&PID_C539\..." -> "046d:c539". */
+static void vid_pid_of(const char *instance, wchar_t *out, size_t chars)
+{
+    const char *v = strstr(instance, "VID_"), *p = strstr(instance, "PID_");
+    out[0] = 0;
+    if (v && p && strlen(v) >= 8 && strlen(p) >= 8) {
+        swprintf_s(out, chars, L"%.4S:%.4S", v + 4, p + 4);
+        CharLowerW(out);
+    }
+}
+
+static void release_idle(const VmUsbList *list);
+
+BOOL vm_usb_list(VmUsbList *out)
+{
+    char *json;
+    const char *p;
+    DWORD code = 1;
+    const size_t cap = 256 * 1024;
+
+    ZeroMemory(out, sizeof(*out));
+    json = (char *)HeapAlloc(GetProcessHeap(), 0, cap);
+    if (!json) return FALSE;
+    if (!run_usbipd(L"state", 5000, json, cap, &code) || code != 0) {
+        HeapFree(GetProcessHeap(), 0, json);
+        return FALSE;
+    }
+    p = strstr(json, "\"Devices\"");
+    p = p ? strchr(p, '[') : NULL;
+    while (p && out->count < VM_USB_MAX_DEVICES) {
+        const char *end;
+        char bus[64], text[512];
+        VmUsbDevice *d;
+        p = strchr(p, '{');
+        if (!p) break;
+        end = json_object_end(p);
+        if (json_string(p, end, "BusId", bus, sizeof(bus)) && bus[0]) {
+            /* Without a bus id the device is remembered but not plugged in. */
+            d = &out->dev[out->count];
+            to_wide(bus, d->bus_id, ARRAYSIZE(d->bus_id));
+            if (clean_bus_id(d->bus_id, d->bus_id, ARRAYSIZE(d->bus_id))) {
+                json_string(p, end, "Description", text, sizeof(text));
+                to_wide(text, d->description, ARRAYSIZE(d->description));
+                json_string(p, end, "InstanceId", text, sizeof(text));
+                vid_pid_of(text, d->vid_pid, ARRAYSIZE(d->vid_pid));
+                d->shared = json_string(p, end, "PersistedGuid", text, sizeof(text));
+                d->attached = json_string(p, end, "ClientIPAddress", text, sizeof(text));
+                to_wide(text, d->client, ARRAYSIZE(d->client));
+                out->count++;
+            }
+        }
+        p = end;
+    }
+    HeapFree(GetProcessHeap(), 0, json);
+    release_idle(out);
+    return TRUE;
+}
+
+static BOOL usbipd_unbind(const wchar_t *bus_id)
+{
+    wchar_t args[64];
+    DWORD code = 1;
+    swprintf_s(args, ARRAYSIZE(args), L"unbind --busid %s", bus_id);
+    return run_usbipd(args, 20000, NULL, 0, &code) && code == 0;
+}
+
+/* Devices this app shared that no client holds (the VM was shut down, the
+   device was unplugged from the guest side): stop sharing them. */
+static void release_idle(const VmUsbList *list)
+{
+    wchar_t drop[VM_USB_MAX_DEVICES][16];
+    int n = 0, i, k;
+    ULONGLONG now = GetTickCount64();
+
+    AcquireSRWLockShared(&g_bound_lock);
+    for (i = 0; i < g_bound_count; i++) {
+        BOOL held = FALSE;
+        if (now - g_bound[i].since < BOUND_GRACE_MS) continue;
+        for (k = 0; k < list->count; k++)
+            if (wcscmp(list->dev[k].bus_id, g_bound[i].bus_id) == 0 && list->dev[k].attached)
+                held = TRUE;
+        if (!held) wcscpy_s(drop[n++], ARRAYSIZE(drop[0]), g_bound[i].bus_id);
+    }
+    ReleaseSRWLockShared(&g_bound_lock);
+    for (i = 0; i < n; i++) {
+        usbipd_unbind(drop[i]);
+        bound_remove(drop[i]);
+        ui_log(L"USB: %s is no longer in a VM; sharing stopped.", drop[i]);
+    }
+}
+
+void vm_usb_release_all(void)
+{
+    wchar_t all[VM_USB_MAX_DEVICES][16];
+    int n, i;
+    AcquireSRWLockExclusive(&g_bound_lock);
+    n = g_bound_count;
+    for (i = 0; i < n; i++) wcscpy_s(all[i], ARRAYSIZE(all[0]), g_bound[i].bus_id);
+    g_bound_count = 0;
+    ReleaseSRWLockExclusive(&g_bound_lock);
+    for (i = 0; i < n; i++) usbipd_unbind(all[i]);
+}
+
+/* ---- Guest side ---- */
+
+static BOOL guest_usable(const AsbGuestTarget *vm, wchar_t *msg, size_t chars)
+{
+    if (!vm || !vm->found || !vm->running) {
+        set_msg(msg, chars, L"The VM is not running.");
+        return FALSE;
+    }
+    if (!vm->has_agent) {
+        set_msg(msg, chars, L"USB devices can only be connected to Windows VMs set up by App Sandbox.");
+        return FALSE;
+    }
+    if (!vm->agent_online || !vm->has_exec) {
+        set_msg(msg, chars, L"The VM is not ready yet (still starting, or its guest components need an update).");
+        return FALSE;
+    }
+    return TRUE;
+}
+
+BOOL vm_usb_guest_ready(const AsbGuestTarget *vm)
+{
+    AsbGuestResult r;
+    BOOL yes;
+    if (!guest_usable(vm, NULL, 0)) return FALSE;
+    ZeroMemory(&r, sizeof(r));
+    yes = asb_guest_exec(vm, "if exist \"" GUEST_USBIP_EXE "\" (echo usbip-yes) else (echo usbip-no)",
+                         NULL, ASB_EXEC_SHELL, 15000, 4096, &r) == ASB_GUEST_OK &&
+          r.out && strstr(r.out, "usbip-yes") != NULL;
+    asb_guest_free(&r);
+    return yes;
+}
+
+/* ---- Attach / detach ---- */
+
+BOOL vm_usb_attach(const AsbGuestTarget *vm, const char *guest_ip, const wchar_t *bus_id,
+                   BOOL low_latency, wchar_t *msg, size_t msg_chars)
+{
+    wchar_t bus[16], args[64];
+    char gateway[32], cmd[320];
+    const char *dot;
+    AsbGuestResult r;
+    DWORD code = 1;
+    BOOL ok;
+
+    if (!clean_bus_id(bus_id, bus, ARRAYSIZE(bus))) {
+        set_msg(msg, msg_chars, L"That is not a USB port of this PC.");
+        return FALSE;
+    }
+    if (!vm_usb_host_ready()) {
+        set_msg(msg, msg_chars, L"usbipd-win is not installed on this PC. Choose \"Set up USB passthrough\" first.");
+        return FALSE;
+    }
+    if (!guest_usable(vm, msg, msg_chars)) return FALSE;
+    /* The guest reaches this PC at the first address of its NAT network. */
+    dot = guest_ip ? strrchr(guest_ip, '.') : NULL;
+    if (!dot || (size_t)(dot - guest_ip) + 3 > sizeof(gateway)) {
+        set_msg(msg, msg_chars, L"USB devices need the VM on App Sandbox's NAT network.");
+        return FALSE;
+    }
+    memcpy(gateway, guest_ip, (size_t)(dot - guest_ip) + 1);
+    strcpy_s(gateway + (dot - guest_ip) + 1, sizeof(gateway) - (size_t)(dot - guest_ip) - 1, "1");
+
+    if (!vm_usb_guest_ready(vm)) {
+        set_msg(msg, msg_chars, L"The VM does not have the USB client yet. Choose \"Set up USB passthrough\" first.");
+        return FALSE;
+    }
+
+    swprintf_s(args, ARRAYSIZE(args), L"bind --busid %s", bus);
+    if (!run_usbipd(args, 30000, NULL, 0, &code) || code != 0) {
+        set_msg(msg, msg_chars, L"usbipd-win could not share the device (bind failed, code %lu).", code);
+        return FALSE;
+    }
+    bound_add(bus);
+
+    sprintf_s(cmd, sizeof(cmd), "\"" GUEST_USBIP_EXE "\" attach -r %s -b %S --once%s",
+              gateway, bus, low_latency ? " --receive-mode low-latency" : "");
+    ZeroMemory(&r, sizeof(r));
+    ok = asb_guest_exec(vm, cmd, NULL, 0, 45000, 16384, &r) == ASB_GUEST_OK && r.exit_code == 0 && !r.timed_out;
+    if (!ok) {
+        wchar_t why[400] = L"";
+        const char *text = (r.err && r.err[0]) ? r.err : (r.out && r.out[0]) ? r.out : r.message;
+        to_wide(text ? text : "", why, ARRAYSIZE(why));
+        set_msg(msg, msg_chars, L"The VM could not connect the device.\n\n%s%s", why,
+                why[0] ? L"" : L"If the USB client was installed a moment ago, restart the VM and try again.");
+        usbipd_unbind(bus);
+        bound_remove(bus);
+    } else {
+        ui_log(L"USB: %s connected to \"%s\".", bus, vm->name);
+    }
+    asb_guest_free(&r);
+    return ok;
+}
+
+BOOL vm_usb_detach(const wchar_t *bus_id, wchar_t *msg, size_t msg_chars)
+{
+    wchar_t bus[16];
+    if (!clean_bus_id(bus_id, bus, ARRAYSIZE(bus))) {
+        set_msg(msg, msg_chars, L"That is not a USB port of this PC.");
+        return FALSE;
+    }
+    /* Not shared any more: usbipd takes the device from its client and gives
+       it back to this PC. */
+    if (!usbipd_unbind(bus)) {
+        set_msg(msg, msg_chars, L"usbipd-win could not take the device back (unbind failed).");
+        return FALSE;
+    }
+    bound_remove(bus);
+    ui_log(L"USB: %s is back on this PC.", bus);
+    return TRUE;
+}
+
+/* ---- Setup: download, check, install ---- */
+
+static BOOL download(const wchar_t *url, const wchar_t *path)
+{
+    URL_COMPONENTS uc;
+    wchar_t host[256], upath[2048];
+    HINTERNET s = NULL, c = NULL, q = NULL;
+    HANDLE f = INVALID_HANDLE_VALUE;
+    DWORD status = 0, len = sizeof(status);
+    BOOL ok = FALSE;
+    static BYTE buf[65536];
+    static SRWLOCK lock = SRWLOCK_INIT;   /* buf: one download at a time */
+
+    ZeroMemory(&uc, sizeof(uc));
+    uc.dwStructSize = sizeof(uc);
+    uc.lpszHostName = host;  uc.dwHostNameLength = ARRAYSIZE(host);
+    uc.lpszUrlPath = upath;  uc.dwUrlPathLength = ARRAYSIZE(upath);
+    if (!WinHttpCrackUrl(url, 0, 0, &uc) || uc.nScheme != INTERNET_SCHEME_HTTPS) return FALSE;
+
+    AcquireSRWLockExclusive(&lock);
+    s = WinHttpOpen(L"AppSandbox/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                    WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (s) c = WinHttpConnect(s, host, uc.nPort, 0);
+    if (c) q = WinHttpOpenRequest(c, L"GET", upath, NULL, WINHTTP_NO_REFERER,
+                                  WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+    if (!q || !WinHttpSendRequest(q, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+        !WinHttpReceiveResponse(q, NULL))
+        goto done;
+    WinHttpQueryHeaders(q, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                        WINHTTP_HEADER_NAME_BY_INDEX, &status, &len, WINHTTP_NO_HEADER_INDEX);
+    if (status / 100 != 2) { ui_log(L"USB setup: download answered HTTP %lu.", status); goto done; }
+    f = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) goto done;
+    for (;;) {
+        DWORD avail = 0, rd = 0, wr = 0;
+        if (!WinHttpQueryDataAvailable(q, &avail)) goto done;
+        if (!avail) break;
+        if (avail > sizeof(buf)) avail = sizeof(buf);
+        if (!WinHttpReadData(q, buf, avail, &rd)) goto done;
+        if (!rd) break;
+        if (!WriteFile(f, buf, rd, &wr, NULL) || wr != rd) goto done;
+    }
+    ok = TRUE;
+done:
+    if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+    if (q) WinHttpCloseHandle(q);
+    if (c) WinHttpCloseHandle(c);
+    if (s) WinHttpCloseHandle(s);
+    ReleaseSRWLockExclusive(&lock);
+    if (!ok) DeleteFileW(path);
+    return ok;
+}
+
+/* SHA-256 of an open file, as lower-case hex. */
+static BOOL sha256_hex(HANDLE f, char *hex, size_t hex_bytes)
+{
+    BCRYPT_ALG_HANDLE alg = NULL;
+    BCRYPT_HASH_HANDLE hash = NULL;
+    BYTE digest[32], buf[65536];
+    DWORD got = 0;
+    BOOL ok = FALSE;
+    int i;
+
+    if (hex_bytes < 65) return FALSE;
+    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, NULL, 0) != 0) return FALSE;
+    if (BCryptCreateHash(alg, &hash, NULL, 0, NULL, 0, 0) != 0) goto done;
+    if (SetFilePointer(f, 0, NULL, FILE_BEGIN) == INVALID_SET_FILE_POINTER) goto done;
+    while (ReadFile(f, buf, sizeof(buf), &got, NULL) && got)
+        if (BCryptHashData(hash, buf, got, 0) != 0) goto done;
+    if (BCryptFinishHash(hash, digest, sizeof(digest), 0) != 0) goto done;
+    for (i = 0; i < 32; i++) sprintf_s(hex + i * 2, hex_bytes - (size_t)i * 2, "%02x", digest[i]);
+    ok = TRUE;
+done:
+    if (hash) BCryptDestroyHash(hash);
+    BCryptCloseAlgorithmProvider(alg, 0);
+    return ok;
+}
+
+static BOOL signature_valid(const wchar_t *path, HANDLE f)
+{
+    WINTRUST_FILE_INFO fi;
+    WINTRUST_DATA wd;
+    GUID action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    LONG st;
+
+    ZeroMemory(&fi, sizeof(fi));
+    fi.cbStruct = sizeof(fi);
+    fi.pcwszFilePath = path;
+    fi.hFile = f;
+    ZeroMemory(&wd, sizeof(wd));
+    wd.cbStruct = sizeof(wd);
+    wd.dwUIChoice = WTD_UI_NONE;
+    wd.fdwRevocationChecks = WTD_REVOKE_NONE;
+    wd.dwUnionChoice = WTD_CHOICE_FILE;
+    wd.pFile = &fi;
+    wd.dwStateAction = WTD_STATEACTION_VERIFY;
+    st = WinVerifyTrust((HWND)INVALID_HANDLE_VALUE, &action, &wd);
+    wd.dwStateAction = WTD_STATEACTION_CLOSE;
+    WinVerifyTrust((HWND)INVALID_HANDLE_VALUE, &action, &wd);
+    return st == ERROR_SUCCESS;
+}
+
+/* Download url to %ProgramData%\AppSandbox\usb\<name> and return it open for
+   reading (no write or delete sharing) once the hash and the signature are
+   right. INVALID_HANDLE_VALUE with msg otherwise. */
+static HANDLE fetch_checked(const wchar_t *url, const wchar_t *name, const char *sha256,
+                            wchar_t *path, size_t path_chars, wchar_t *msg, size_t msg_chars)
+{
+    wchar_t dir[MAX_PATH];
+    char hex[80];
+    HANDLE f;
+
+    if (!ExpandEnvironmentStringsW(L"%ProgramData%\\AppSandbox\\usb", dir, ARRAYSIZE(dir))) {
+        set_msg(msg, msg_chars, L"The download folder could not be found.");
+        return INVALID_HANDLE_VALUE;
+    }
+    CreateDirectoryW(dir, NULL);
+    swprintf_s(path, path_chars, L"%s\\%s", dir, name);
+
+    f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (f != INVALID_HANDLE_VALUE && sha256_hex(f, hex, sizeof(hex)) && _stricmp(hex, sha256) == 0 &&
+        signature_valid(path, f))
+        return f;   /* downloaded before */
+    if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+
+    ui_log(L"USB setup: downloading %s...", name);
+    if (!download(url, path)) {
+        set_msg(msg, msg_chars, L"%s could not be downloaded. Check the internet connection and try again.", name);
+        return INVALID_HANDLE_VALUE;
+    }
+    f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE || !sha256_hex(f, hex, sizeof(hex)) || _stricmp(hex, sha256) != 0 ||
+        !signature_valid(path, f)) {
+        if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+        DeleteFileW(path);
+        ui_log(L"USB setup: %s is not the expected file; deleted.", name);
+        set_msg(msg, msg_chars, L"%s is not the file App Sandbox expects (wrong checksum or signature). "
+                L"Nothing was installed.", name);
+        return INVALID_HANDLE_VALUE;
+    }
+    return f;
+}
+
+static BOOL setup_host(wchar_t *msg, size_t msg_chars)
+{
+    wchar_t path[MAX_PATH], sys[MAX_PATH], exe[MAX_PATH], args[MAX_PATH + 64];
+    HANDLE f;
+    DWORD code = 1;
+    BOOL ran;
+
+    if (vm_usb_host_ready()) return TRUE;
+    f = fetch_checked(USBIPD_URL, L"usbipd-win.msi", USBIPD_SHA256, path, ARRAYSIZE(path), msg, msg_chars);
+    if (f == INVALID_HANDLE_VALUE) return FALSE;
+
+    GetSystemDirectoryW(sys, ARRAYSIZE(sys));
+    swprintf_s(exe, ARRAYSIZE(exe), L"%s\\msiexec.exe", sys);
+    swprintf_s(args, ARRAYSIZE(args), L"/i \"%s\" /qn /norestart", path);
+    ui_log(L"USB setup: installing " VM_USB_HOST_PRODUCT L" on this PC...");
+    ran = run_program(exe, args, 10 * 60 * 1000, NULL, 0, &code);
+    CloseHandle(f);
+    if (!ran || (code != 0 && code != 3010) || !vm_usb_host_ready()) {
+        set_msg(msg, msg_chars, VM_USB_HOST_PRODUCT L" could not be installed on this PC (installer code %lu).", code);
+        return FALSE;
+    }
+
+    /* Its installer lets every local subnet reach TCP 3240. Only the VMs'
+       NAT networks need to. */
+    swprintf_s(exe, ARRAYSIZE(exe), L"%s\\netsh.exe", sys);
+    code = 1;
+    if (!run_program(exe, L"advfirewall firewall set rule name=\"usbipd\" new remoteip=" NAT_SUBNETS,
+                     30000, NULL, 0, &code) || code != 0)
+        ui_log(L"USB setup: the usbipd firewall rule could not be narrowed (code %lu); it allows every local subnet.", code);
+    ui_log(L"USB setup: " VM_USB_HOST_PRODUCT L" installed.");
+    return TRUE;
+}
+
+static BOOL setup_guest(const AsbGuestTarget *vm, wchar_t *msg, size_t msg_chars)
+{
+    wchar_t path[MAX_PATH];
+    HANDLE f;
+    LARGE_INTEGER size;
+    AsbGuestResult r;
+    BOOL ok;
+
+    if (!guest_usable(vm, msg, msg_chars)) return FALSE;
+    if (vm_usb_guest_ready(vm)) return TRUE;
+    f = fetch_checked(USBIP_URL, L"USBip-setup.exe", USBIP_SHA256, path, ARRAYSIZE(path), msg, msg_chars);
+    if (f == INVALID_HANDLE_VALUE) return FALSE;
+
+    ui_log(L"USB setup: installing " VM_USB_GUEST_PRODUCT L" in \"%s\"...", vm->name);
+    ZeroMemory(&r, sizeof(r));
+    ok = GetFileSizeEx(f, &size) && SetFilePointer(f, 0, NULL, FILE_BEGIN) != INVALID_SET_FILE_POINTER &&
+         asb_guest_write_file(vm, GUEST_SETUP_PATH, f, NULL, (UINT64)size.QuadPart, &r) == ASB_GUEST_OK;
+    CloseHandle(f);
+    asb_guest_free(&r);
+    if (!ok) {
+        set_msg(msg, msg_chars, L"The USB client could not be copied into the VM.");
+        return FALSE;
+    }
+    ZeroMemory(&r, sizeof(r));
+    ok = asb_guest_exec(vm, "\"" GUEST_SETUP_PATH "\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-",
+                        NULL, 0, 10 * 60 * 1000, 4096, &r) == ASB_GUEST_OK && !r.timed_out && r.exit_code == 0;
+    if (!ok)
+        set_msg(msg, msg_chars, L"The USB client's installer failed in the VM (code %lu).", r.exit_code);
+    asb_guest_free(&r);
+    ZeroMemory(&r, sizeof(r));
+    asb_guest_exec(vm, "del /q \"" GUEST_SETUP_PATH "\"", NULL, ASB_EXEC_SHELL, 15000, 1024, &r);
+    asb_guest_free(&r);
+    if (ok && !vm_usb_guest_ready(vm)) {
+        set_msg(msg, msg_chars, L"The USB client's installer ran, but usbip.exe is not in the VM.");
+        ok = FALSE;
+    }
+    if (ok) ui_log(L"USB setup: " VM_USB_GUEST_PRODUCT L" installed in \"%s\".", vm->name);
+    return ok;
+}
+
+BOOL vm_usb_setup(const AsbGuestTarget *vm, wchar_t *msg, size_t msg_chars)
+{
+    if (msg && msg_chars) msg[0] = 0;
+    if (!setup_host(msg, msg_chars)) return FALSE;
+    if (vm && !setup_guest(vm, msg, msg_chars)) return FALSE;
+    set_msg(msg, msg_chars, L"USB passthrough is ready. Open the menu again and choose a device under "
+            L"\"USB devices\".\n\nIf a device does not connect the first time, restart the VM once.");
+    return TRUE;
+}

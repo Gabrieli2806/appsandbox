@@ -42,6 +42,8 @@
 #include "asb_core.h"
 #include "../core/protocol.h"
 #include "vm_clipboard.h"
+#include "vm_usb.h"
+#include "vm_exec.h"
 #include "vm_agent.h"
 #include "hcs_vm.h"
 #include "ui.h"
@@ -199,6 +201,7 @@ static const UINT g_refresh_rates[] = { 60, 120, 144 };
 #define WM_IDD_SET_BITRATE      (WM_USER + 109)  /* wp = Mbit/s, 0 = auto */
 #define WM_IDD_LOG              (WM_USER + 111)  /* lp = heap copy of a line logged on another thread */
 #define WM_IDD_SET_ICON         (WM_USER + 110)  /* reload the VM's custom icon */
+#define WM_IDD_USB_DONE         (WM_USER + 112)  /* a USB job ended: wp = MAKEWPARAM(ok, action), lp = heap text */
 
 /* Timer for Present cadence when no frames arrive */
 #define IDT_PRESENT     2001
@@ -310,6 +313,13 @@ struct VmDisplayIdd {
     BOOL          toolbar_pinned;
     BOOL          toolbar_expanded;   /* every option shown, not the compact bar */
     BOOL          toolbar_handle;     /* collapsed to the small handle at the top edge */
+
+    /* USB passthrough (vm_usb.c): the "USB devices" submenu. */
+    HMENU         usb_menu;
+    VmUsbList     usb_list;           /* what the submenu lists (filled when it opens) */
+    BOOL          usb_busy;           /* a worker is attaching, detaching or installing */
+    BOOL          usb_guest_ready;    /* the guest has the USB/IP client (as far as known) */
+    wchar_t       usb_busy_text[96];
     BOOL          flyout_open;        /* a toolbar menu is showing (fly_track) */
     BOOL          status_shown;       /* toolbar/title show "waiting"/"reconnecting"
                                          (debounced copy of !frame_connected) */
@@ -518,6 +528,9 @@ static const wchar_t *IDD_LOG_CLASS     = L"AppSandboxIddLog";
 #define IDM_CODEC_H264     0x1330
 #define IDM_CODEC_HEVC     0x1340
 #define IDM_STREAM_QUALITY 0x1300
+/* USB devices submenu: set-up, then one item per device at IDM_USB_BASE + i*0x10. */
+#define IDM_USB_SETUP      0x1400
+#define IDM_USB_BASE       0x1410
 #define IDM_STREAM_PERF    0x1310
 static BOOL g_idd_class_registered;
 static WNDPROC g_orig_listbox_proc;
@@ -2057,6 +2070,195 @@ static int tb_hit(VmDisplayIdd *d, int x, int y)
 /* Show a menu under an item and run the chosen command like the title-bar
    menu would. */
 /* ==================================================================
+ * USB devices (vm_usb.c)
+ *
+ * A submenu of the window's menu (and of the toolbar's More flyout) lists
+ * the USB devices of this PC; choosing one connects it to this VM, choosing
+ * a checked one gives it back. The slow parts (sharing the device, telling
+ * the guest, installing the two programs) run on a worker thread that only
+ * knows the window handle and posts WM_IDD_USB_DONE.
+ * ================================================================== */
+
+enum { USB_JOB_ATTACH, USB_JOB_DETACH, USB_JOB_SETUP };
+
+typedef struct {
+    HWND           hwnd;
+    int            action;
+    AsbGuestTarget vm;
+    char           guest_ip[32];
+    wchar_t        bus_id[16];
+    BOOL           low_latency;
+} UsbJob;
+
+static DWORD WINAPI idd_usb_job_proc(LPVOID param)
+{
+    UsbJob *job = (UsbJob *)param;
+    wchar_t *msg = (wchar_t *)LocalAlloc(LPTR, 1024 * sizeof(wchar_t));
+    BOOL ok = FALSE;
+    if (msg) {
+        switch (job->action) {
+        case USB_JOB_ATTACH:
+            ok = vm_usb_attach(&job->vm, job->guest_ip, job->bus_id, job->low_latency, msg, 1024);
+            break;
+        case USB_JOB_DETACH:
+            ok = vm_usb_detach(job->bus_id, msg, 1024);
+            break;
+        default:
+            ok = vm_usb_setup(&job->vm, msg, 1024);
+            break;
+        }
+        if (!PostMessageW(job->hwnd, WM_IDD_USB_DONE, MAKEWPARAM(ok, job->action), (LPARAM)msg))
+            LocalFree(msg);   /* the window is gone */
+    }
+    HeapFree(GetProcessHeap(), 0, job);
+    return 0;
+}
+
+/* The VM's NAT address, or "" (the core's record is read on the window thread). */
+static void idd_usb_guest_ip(VmDisplayIdd *d, char *ip, size_t bytes)
+{
+    VmInstance *vm = asb_find_vm_by_id(d->vm_id);
+    strncpy_s(ip, bytes, vm ? vm->nat_ip : "", _TRUNCATE);
+}
+
+static void idd_usb_start(VmDisplayIdd *d, int action, const wchar_t *bus_id, BOOL low_latency,
+                          const wchar_t *busy_text)
+{
+    UsbJob *job;
+    HANDLE th;
+    if (d->usb_busy) return;
+    job = (UsbJob *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*job));
+    if (!job) return;
+    job->hwnd = d->hwnd;
+    job->action = action;
+    job->low_latency = low_latency;
+    asb_guest_target(d->vm_id, &job->vm);
+    idd_usb_guest_ip(d, job->guest_ip, sizeof(job->guest_ip));
+    if (bus_id) wcsncpy_s(job->bus_id, ARRAYSIZE(job->bus_id), bus_id, _TRUNCATE);
+    th = CreateThread(NULL, 0, idd_usb_job_proc, job, 0, NULL);
+    if (!th) { HeapFree(GetProcessHeap(), 0, job); return; }
+    CloseHandle(th);
+    d->usb_busy = TRUE;
+    wcsncpy_s(d->usb_busy_text, ARRAYSIZE(d->usb_busy_text), busy_text, _TRUNCATE);
+    idd_log(d, L"USB: %s", busy_text);
+}
+
+/* Keyboards, mice and other input devices: they stop working on this PC
+   while the VM has them, which the user has to know before the last
+   keyboard goes into the VM. */
+static BOOL idd_usb_is_input(const wchar_t *description)
+{
+    wchar_t low[160];
+    wcsncpy_s(low, ARRAYSIZE(low), description, _TRUNCATE);
+    CharLowerW(low);
+    return wcsstr(low, L"keyboard") || wcsstr(low, L"mouse") || wcsstr(low, L"input device") ||
+           wcsstr(low, L"hid");
+}
+
+/* Rebuild the submenu from what is plugged in now. */
+static void idd_usb_fill_menu(VmDisplayIdd *d)
+{
+    wchar_t mine[48] = L"";
+    char ip[32];
+    int i;
+    if (!d->usb_menu) return;
+    while (GetMenuItemCount(d->usb_menu) > 0) DeleteMenu(d->usb_menu, 0, MF_BYPOSITION);
+    d->usb_list.count = 0;
+
+    if (d->usb_busy) {
+        AppendMenuW(d->usb_menu, MF_STRING | MF_GRAYED, IDM_USB_SETUP, d->usb_busy_text);
+        return;
+    }
+    if (!vm_usb_host_ready()) {
+        AppendMenuW(d->usb_menu, MF_STRING, IDM_USB_SETUP, L"Set up USB passthrough...");
+        return;
+    }
+    if (!vm_usb_list(&d->usb_list)) {
+        d->usb_list.count = 0;
+        AppendMenuW(d->usb_menu, MF_STRING | MF_GRAYED, IDM_USB_SETUP, L"usbipd-win did not answer");
+        return;
+    }
+    idd_usb_guest_ip(d, ip, sizeof(ip));
+    MultiByteToWideChar(CP_ACP, 0, ip, -1, mine, ARRAYSIZE(mine));
+    for (i = 0; i < d->usb_list.count; i++) {
+        const VmUsbDevice *u = &d->usb_list.dev[i];
+        wchar_t label[128];
+        BOOL here = u->attached && mine[0] && wcscmp(u->client, mine) == 0;
+        if (u->vid_pid[0])
+            swprintf_s(label, ARRAYSIZE(label), L"%.72s%s  (%s)", u->description,
+                       wcslen(u->description) > 72 ? L"..." : L"", u->vid_pid);
+        else
+            swprintf_s(label, ARRAYSIZE(label), L"%.72s", u->description);
+        AppendMenuW(d->usb_menu,
+                    MF_STRING | (here ? MF_CHECKED : 0) | (u->attached && !here ? MF_GRAYED : 0),
+                    IDM_USB_BASE + i * 0x10, label);
+    }
+    if (!d->usb_list.count)
+        AppendMenuW(d->usb_menu, MF_STRING | MF_GRAYED, IDM_USB_SETUP, L"No USB devices on this PC");
+    if (!d->usb_guest_ready) {
+        AppendMenuW(d->usb_menu, MF_SEPARATOR, 0, NULL);
+        AppendMenuW(d->usb_menu, MF_STRING, IDM_USB_SETUP, L"Set up USB passthrough in this VM...");
+    }
+}
+
+/* A command of the submenu. TRUE when it was one. */
+static BOOL idd_usb_command(VmDisplayIdd *d, UINT id)
+{
+    if (id == IDM_USB_SETUP) {
+        if (d->usb_busy) return TRUE;
+        if (MessageBoxW(d->hwnd,
+                L"USB passthrough connects a USB device of this PC to the VM as if it were plugged into it.\n\n"
+                L"It needs two programs from other authors. App Sandbox downloads the exact versions below, "
+                L"checks them, and installs what is missing:\n\n"
+                L"  - " VM_USB_HOST_PRODUCT L" on this PC: a service and a USB capture driver (GPL-3.0)\n"
+                L"  - " VM_USB_GUEST_PRODUCT L" in this VM: a virtual USB controller driver\n\n"
+                L"A device stops working on this PC while it is connected to the VM.\n\nInstall them now?",
+                L"Set up USB passthrough", MB_OKCANCEL | MB_ICONQUESTION) == IDOK)
+            idd_usb_start(d, USB_JOB_SETUP, NULL, FALSE, L"Setting up USB passthrough...");
+        return TRUE;
+    }
+    if (id >= IDM_USB_BASE && id < IDM_USB_BASE + VM_USB_MAX_DEVICES * 0x10) {
+        int i = (int)(id - IDM_USB_BASE) / 0x10;
+        const VmUsbDevice *u;
+        wchar_t text[160];
+        if (d->usb_busy || i >= d->usb_list.count) return TRUE;
+        u = &d->usb_list.dev[i];
+        if (u->attached) {
+            swprintf_s(text, ARRAYSIZE(text), L"Giving %.60s back to this PC...", u->description);
+            idd_usb_start(d, USB_JOB_DETACH, u->bus_id, FALSE, text);
+            return TRUE;
+        }
+        if (idd_usb_is_input(u->description)) {
+            wchar_t warn[512];
+            swprintf_s(warn, ARRAYSIZE(warn),
+                       L"\"%.100s\" will stop working on this PC while it is connected to the VM.\n\n"
+                       L"If it is the only keyboard or mouse of this PC, you will not be able to give it "
+                       L"back from here: shutting the VM down (from inside it) or closing App Sandbox "
+                       L"returns it.\n\nConnect it to the VM?", u->description);
+            if (MessageBoxW(d->hwnd, warn, L"Connect USB device", MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK)
+                return TRUE;
+        }
+        swprintf_s(text, ARRAYSIZE(text), L"Connecting %.60s to the VM...", u->description);
+        idd_usb_start(d, USB_JOB_ATTACH, u->bus_id, idd_usb_is_input(u->description), text);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static void idd_usb_done(VmDisplayIdd *d, BOOL ok, int action, wchar_t *msg)
+{
+    d->usb_busy = FALSE;
+    if (ok && action != USB_JOB_DETACH) d->usb_guest_ready = TRUE;
+    if (msg && msg[0]) idd_log(d, L"USB: %s", msg);
+    if (!ok)
+        MessageBoxW(d->hwnd, msg && msg[0] ? msg : L"The USB operation failed.", L"USB devices",
+                    MB_OK | MB_ICONWARNING);
+    else if (action == USB_JOB_SETUP)
+        MessageBoxW(d->hwnd, msg, L"USB devices", MB_OK | MB_ICONINFORMATION);
+    if (msg) LocalFree(msg);
+}
+
+/* ==================================================================
  * Menu flyout
  *
  * The toolbar's menus drawn as WinUI MenuFlyouts (acrylic, rounded, icons,
@@ -2092,7 +2294,9 @@ typedef struct {
 static const wchar_t *fly_glyph(VmDisplayIdd *d, UINT id, HMENU sub)
 {
     if (sub && sub == tb_display_submenu(d)) return L"\xE7F4";   /* TVMonitor */
+    if (sub && sub == d->usb_menu) return L"\xE88E";               /* USB */
     switch (id) {
+    case IDM_USB_SETUP:             return L"\xE896";   /* Download */
     case IDM_AUDIO_MUTE:            return L"\xE74F";   /* Mute */
     case IDM_XMIT_HOTKEYS:          return L"\xE765";   /* Keyboard */
     case IDM_BORDERLESS_FULLSCREEN: return L"\xE740";   /* FullScreen */
@@ -2459,7 +2663,10 @@ static void tb_click(VmDisplayIdd *d, int item)
         d->toolbar_expanded = !d->toolbar_expanded;
         d->toolbar_hot = -1;
         break;
-    case TB_MORE:  tb_menu(d, GetSystemMenu(d->hwnd, FALSE), item); break;
+    case TB_MORE:
+        idd_usb_fill_menu(d);
+        tb_menu(d, GetSystemMenu(d->hwnd, FALSE), item);
+        break;
     default: break;
     }
     /* Toggles land via posted messages; repaint after they are handled. */
@@ -5001,6 +5208,11 @@ static DWORD WINAPI idd_window_thread_proc(LPVOID param)
             AppendMenuW(sysmenu, MF_SEPARATOR, 0, NULL);
             AppendMenuW(sysmenu, MF_STRING, IDM_CLIP_H2G, L"Share this PC's clipboard with the VM");
             AppendMenuW(sysmenu, MF_STRING, IDM_CLIP_G2H, L"Share the VM's clipboard with this PC");
+            d->usb_menu = CreatePopupMenu();
+            if (d->usb_menu) {
+                AppendMenuW(sysmenu, MF_SEPARATOR, 0, NULL);
+                AppendMenuW(sysmenu, MF_POPUP, (UINT_PTR)d->usb_menu, L"USB devices");
+            }
             AppendMenuW(sysmenu, MF_SEPARATOR, 0, NULL);
             AppendMenuW(sysmenu, MF_STRING, IDM_SHOW_LOG, L"Show log");
             CheckMenuItem(sysmenu, IDM_CLIP_H2G,
@@ -5306,6 +5518,7 @@ static LRESULT CALLBACK idd_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                         : L"Share guest clipboard with host: OFF.");
             return 0;
         }
+        if (d && idd_usb_command(d, (UINT)(wp & 0xFFF0))) return 0;
         if (d && (wp & 0xFFF0) == IDM_SHOW_LOG) {
             /* Reveal the log window (hidden by default). Closing it via its
                own [X] just hides it again (see idd_log_proc WM_CLOSE), so
@@ -5534,6 +5747,16 @@ static LRESULT CALLBACK idd_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             idd_update_title(d, TRUE);
             if (d->main_hwnd) PostMessageW(d->main_hwnd, WM_APP + 32, 0, 0);
         }
+        return 0;
+
+    case WM_INITMENUPOPUP:
+        /* The title-bar menu's USB submenu: list what is plugged in now. */
+        if (d && d->usb_menu && (HMENU)wp == d->usb_menu) idd_usb_fill_menu(d);
+        break;
+
+    case WM_IDD_USB_DONE:
+        if (d) idd_usb_done(d, LOWORD(wp) != 0, HIWORD(wp), (wchar_t *)lp);
+        else if (lp) LocalFree((HLOCAL)lp);
         return 0;
 
     case WM_IDD_SET_ICON:

@@ -251,6 +251,46 @@ macOS guest is loaded as "Other" (`retire_unsupported_guest`). Shutdown falls
 back to `HcsShutDownComputeSystem`. Not yet: headless API create for
 "Other", import of "Other" exports, Secure Boot option.
 
+## 6c. USB passthrough (optional, USB/IP)
+
+Connects a USB device of this PC to a Windows guest as if it were plugged
+into it. Hyper-V on Windows 11 has no USB passthrough, so it goes over
+USB/IP with two third-party programs that App Sandbox drives but does not
+ship; nothing is installed until the user chooses "Set up USB passthrough"
+and confirms:
+
+- This PC: **usbipd-win 5.3.0** (dorssel/usbipd-win, GPL-3.0): a service on
+  TCP 3240 and the VBoxUSB capture driver. App Sandbox runs
+  `%ProgramFiles%\usbipd-win\usbipd.exe` (`state`, `bind`, `unbind`).
+- Guest: **USBip 0.9.8.1** (vadimgrn/usbip-win2): `usbip.exe` and a virtual
+  USB host controller (UDE driver). Run through the command channel
+  (section 4, channel 8). 0.9.7.8 must not be used (memory corruption,
+  author's warning).
+- Code: `src/backend_win/vm_usb.c` (everything about the two programs) and
+  the "USB devices" submenu in `vm_display_idd.c` (`idd_usb_*`: title-bar
+  menu and the toolbar's More flyout; slow work on a worker thread that
+  posts `WM_IDD_USB_DONE`). The shell has no part in it.
+- Attach = `usbipd bind` on the host, then `usbip attach -r <NAT gateway>
+  -b <bus id> --once` in the guest (`--receive-mode low-latency` for input
+  devices). Detach = `usbipd unbind`, which also takes the device from the
+  guest. A device is only shared while a VM has it: devices this app bound
+  that no client holds are unbound when the list is next read
+  (`release_idle`) and all of them when the app exits
+  (`vm_usb_release_all`). Needs the VM on the NAT network.
+- Setup (`vm_usb_setup`): the installers come from their GitHub release by
+  exact version; SHA-256 and Authenticode are checked and the file is held
+  open without write/delete sharing until the installer ends. To move to a
+  newer version change the URL and the hash together. After installing
+  usbipd-win its firewall rule is narrowed to the NAT subnets
+  (`192.168.42.0/24`, `192.168.142.0/24`).
+- Checked: listing, download and checks, refusal of a wrong hash and of a
+  bad bus id (harness around the real `vm_usb.c`); the guest client
+  installed silently and reaches the host's usbipd over the NAT gateway.
+  **Not yet checked: a real attach** (bind needs the elevated app with this
+  code), detach, and the menu in the real window.
+- Not done: MCP tools for it, a list in the shell's VM page, remembering
+  devices to reconnect at VM start, VMs on other network modes.
+
 ## 7. Shell ↔ host
 
 `AppSandbox.exe` (WinUI, `app/AppSandbox`) loads `appsandbox_host.dll` and

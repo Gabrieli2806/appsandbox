@@ -194,6 +194,7 @@ xcopy /Y /I "$(SolutionDir)tools\win-mesa-gl\prebuilt\x64\*.dll" "$(OutDir)resou
     <ClCompile Include="src\app_win\ui.c" />
     <ClCompile Include="src\backend_win\vm_display.c" />
     <ClCompile Include="src\backend_win\vm_display_idd.c" />
+    <ClCompile Include="src\backend_win\vm_usb.c" />
     <ClCompile Include="src\backend_win\vm_display_d3d12.cpp">
       <CompileAs>CompileAsCpp</CompileAs>
     </ClCompile>
@@ -221,6 +222,7 @@ xcopy /Y /I "$(SolutionDir)tools\win-mesa-gl\prebuilt\x64\*.dll" "$(OutDir)resou
     <ClInclude Include="src\backend_win\snapshot.h" />
     <ClInclude Include="src\backend_win\vm_display.h" />
     <ClInclude Include="src\backend_win\vm_display_idd.h" />
+    <ClInclude Include="src\backend_win\vm_usb.h" />
     <ClInclude Include="src\backend_win\vm_toolbar_paint.h" />
   </ItemGroup>
   <ItemGroup>
