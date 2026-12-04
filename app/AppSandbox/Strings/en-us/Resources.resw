@@ -404,4 +404,11 @@ Its disk image is deleted permanently.</value></data>
   <data name="Mcp_ReadOnly" xml:space="preserve"><value>Read-only</value></data>
   <data name="Mcp_ReadOnlyDesc" xml:space="preserve"><value>Agents can look (list VMs, screenshots, logs) but not start, change or delete anything.</value></data>
   <data name="Mcp_StillStarting" xml:space="preserve"><value>still starting</value></data>
+  <data name="Status_Merging" xml:space="preserve"><value>Merging snapshots {0}%</value></data>
+  <data name="VmSnapshotFlatten.Content" xml:space="preserve"><value>Keep only current state</value></data>
+  <data name="Snap_FlattenTitle" xml:space="preserve"><value>Keep only the current state?</value></data>
+  <data name="Snap_FlattenMessage" xml:space="preserve"><value>The state the VM is in now ({0}) becomes its main disk, and every snapshot and branch is deleted. You will not be able to go back to an earlier snapshot.
+
+It can take several minutes and needs free space for a second copy of the disk while it works. Nothing is deleted until the new disk is complete.</value></data>
+  <data name="Snap_FlattenConfirm" xml:space="preserve"><value>Keep only this state</value></data>
 </root>

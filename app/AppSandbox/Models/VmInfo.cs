@@ -34,7 +34,7 @@ public sealed class VmInfo
     public string VmFolder = "", NatIp = "", LastError = "", PendingOp = "";
     public int IconVersion, RamMb, HddGb, CpuCores, GpuMode, NetworkMode, VhdxProgress, SshPort, SshState, CopyProgress;
     public bool HasIso, Running, Starting, ShuttingDown, AgentOnline, IsTemplate, HypervVideoOff, BuildingVhdx, VhdxStaging;
-    public bool InstallComplete, SshEnabled, SshDeployKey, SshKeyDeployed, CopyingDisk, UpdatingTools, GuestToolsOutdated;
+    public bool InstallComplete, SshEnabled, SshDeployKey, SshKeyDeployed, CopyingDisk, MergingSnapshots, UpdatingTools, GuestToolsOutdated;
 
     // Windows guests only.
     public string DisplayResolution = "adaptive", DisplayCodec = "auto", DisplayVideoCodec = "";
@@ -64,6 +64,7 @@ public sealed class VmInfo
             SshEnabled = e.Bool("sshEnabled"), SshPort = e.Int("sshPort"), SshState = e.Int("sshState"),
             SshDeployKey = e.Bool("sshDeployKey"), SshKeyDeployed = e.Bool("sshKeyDeployed"),
             CopyingDisk = e.Bool("copyingDisk"), CopyProgress = e.Int("copyProgress"),
+            MergingSnapshots = e.Bool("mergingSnapshots"),
             VmFolder = e.Str("vmFolder"), NatIp = e.Str("natIp"), LastError = e.Str("lastError"), PendingOp = e.Str("pendingOp"),
             DisplayResolution = e.Str("displayResolution", "adaptive"), DisplayHz = e.Int("displayHz", 60),
             DisplayDriver = e.Int("displayDriver", -1), DisplayPerformance = e.Bool("displayPerformance"),
@@ -100,7 +101,7 @@ public sealed class VmInfo
             if (PendingOp == "deleting") return (Loc.Get("Status_Deleting"), VmStatusKind.Busy);
             if (PendingOp == "stopping") return (Loc.Get("Status_Stopping"), VmStatusKind.Stopping);
             if (PendingOp == "shuttingDown") return (Loc.Get("Status_ShuttingDown"), VmStatusKind.Stopping);
-            if (CopyingDisk) return (Loc.GetFormat(InstallComplete ? "Status_Exporting" : "Status_Importing", CopyProgress), VmStatusKind.Busy);
+            if (CopyingDisk) return (Loc.GetFormat(MergingSnapshots ? "Status_Merging" : InstallComplete ? "Status_Exporting" : "Status_Importing", CopyProgress), VmStatusKind.Busy);
             if (UpdatingTools) return (Loc.Get("Status_UpdatingComponents"), VmStatusKind.Busy);
             if (Starting) return (Loc.Get("Status_Starting"), VmStatusKind.Busy);
             if (BuildingVhdx) return (VhdxStaging ? Loc.Get("Status_Staging") : Loc.GetFormat("Status_BuildingDisk", VhdxProgress), VmStatusKind.Busy);

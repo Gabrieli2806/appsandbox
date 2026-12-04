@@ -4100,6 +4100,7 @@ typedef struct {
     wchar_t dest_dir[MAX_PATH];
     wchar_t side_dir[MAX_PATH]; /* where display/language settings come from */
     BOOL    is_import;
+    BOOL    is_flatten;         /* asb_snap_flatten: dest replaces the VM's own disks */
     HANDLE  cancel_event;       /* owned by the g_disk_copies slot; set by asb_cleanup */
 } DiskCopyJob;
 
@@ -4109,7 +4110,8 @@ static void disk_copy_progress(int percent, void *context)
     int idx = vm_index_of(job->vm);
     if (idx < 0 || VM_AT(idx).unique_id != job->id) return;
     if (percent / 10 != VM_AT(idx).copy_progress / 10)
-        asb_log(L"%s \"%s\": %d%%", job->is_import ? L"Importing" : L"Exporting", VM_AT(idx).name, percent);
+        asb_log(L"%s \"%s\": %d%%", job->is_flatten ? L"Merging the snapshots of"
+                                     : job->is_import ? L"Importing" : L"Exporting", VM_AT(idx).name, percent);
     InterlockedExchange(&VM_AT(idx).copy_progress, percent);
     notify_state(job->vm, FALSE, g_state_ud);
 }
@@ -4131,6 +4133,76 @@ static void write_export_manifest(const VmInstance *v, const wchar_t *dir)
     fclose(f);
 }
 
+/* asb_snap_flatten, after the copy: job->dest holds the VM's current state
+   as one disk. Put it in the place of the base disk, then delete what it
+   replaces. Up to the two renames nothing is lost when a step fails. */
+static BOOL flatten_finish(VmInstance *inst, int idx, DiskCopyJob *job)
+{
+    wchar_t base[MAX_PATH], old[MAX_PATH], snaps[MAX_PATH], pattern[MAX_PATH], path[MAX_PATH];
+    static const wchar_t *side[] = { L"display_settings.json", L"guest_tools.sig", L"gpu_drivers.sig" };
+    static const wchar_t *kinds[] = { L"snapshot_*.vhdx", L"branch_*.vhdx", L"tree.dat", L"tree.dat.tmp" };
+    WIN32_FIND_DATAW fd;
+    HANDLE find;
+    BOOL had_base;
+    int i;
+
+    swprintf_s(base, MAX_PATH, L"%s\\disk.vhdx", job->dest_dir);
+    swprintf_s(old, MAX_PATH, L"%s\\disk.before-merge.vhdx", job->dest_dir);
+    swprintf_s(snaps, MAX_PATH, L"%s\\snapshots", job->dest_dir);
+
+    /* The new disk must open and be the size of the one it was made from
+       before anything is replaced. */
+    {
+        ULONGLONG made = 0, from = 0;
+        if (FAILED(vhdx_get_virtual_size(job->dest, &made)) ||
+            FAILED(vhdx_get_virtual_size(job->source, &from)) || !made || made != from) {
+            asb_log(L"Error: the merged disk of \"%s\" did not pass its check (%llu / %llu bytes); "
+                    L"the snapshots were not merged.", inst->name, made, from);
+            return FALSE;
+        }
+    }
+
+    had_base = GetFileAttributesW(base) != INVALID_FILE_ATTRIBUTES;
+    DeleteFileW(old);
+    if (had_base && !MoveFileExW(base, old, 0)) {
+        asb_log(L"Error: the main disk of \"%s\" is in use (%lu); the snapshots were not merged.",
+                inst->name, GetLastError());
+        return FALSE;
+    }
+    if (!MoveFileExW(job->dest, base, 0)) {
+        DWORD err = GetLastError();
+        if (had_base) MoveFileExW(old, base, 0);
+        asb_log(L"Error: the merged disk of \"%s\" could not take its place (%lu); the snapshots were not merged.",
+                inst->name, err);
+        return FALSE;
+    }
+
+    /* From here the VM runs from the merged disk. What belonged to the disk
+       it ran from (its display settings, which guest components it holds)
+       moves with it. */
+    for (i = 0; i < (int)ARRAYSIZE(side); i++)
+        if (_wcsicmp(job->side_dir, job->dest_dir) != 0)
+            copy_side_file(job->side_dir, job->dest_dir, side[i]);
+    wcscpy_s(inst->vhdx_path, MAX_PATH, base);
+
+    for (i = 0; i < (int)ARRAYSIZE(kinds); i++) {
+        swprintf_s(pattern, MAX_PATH, L"%s\\%s", snaps, kinds[i]);
+        find = FindFirstFileW(pattern, &fd);
+        if (find == INVALID_HANDLE_VALUE) continue;
+        do {
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            swprintf_s(path, MAX_PATH, L"%s\\%s", snaps, fd.cFileName);
+            if (!DeleteFileW(path))
+                asb_log(L"Warning: %s could not be deleted (%lu); it is no longer used.", path, GetLastError());
+        } while (FindNextFileW(find, &fd));
+        FindClose(find);
+    }
+    snapshot_init(&SNAP_AT(idx), snaps);
+    if (had_base && !DeleteFileW(old))
+        asb_log(L"Warning: %s could not be deleted (%lu); it is no longer used.", old, GetLastError());
+    return TRUE;
+}
+
 static DWORD WINAPI disk_copy_thread(LPVOID param)
 {
     DiskCopyJob *job = (DiskCopyJob *)param;
@@ -4146,7 +4218,21 @@ static DWORD WINAPI disk_copy_thread(LPVOID param)
     if (idx < 0 || VM_AT(idx).unique_id != job->id) { free(job); return 0; }
     inst = &VM_AT(idx);
 
-    if (SUCCEEDED(hr)) {
+    if (job->is_flatten) {
+        if (SUCCEEDED(hr) && flatten_finish(inst, idx, job)) {
+            asb_log(L"The snapshots of \"%s\" were merged: its current state is now its main disk.", inst->name);
+        } else {
+            BOOL cancelled = hr == HRESULT_FROM_WIN32(ERROR_CANCELLED);
+            DeleteFileW(job->dest);
+            if (FAILED(hr))
+                asb_log(L"Error: merging the snapshots of \"%s\" %s (0x%08X). Nothing was changed.",
+                        inst->name, cancelled ? L"was cancelled" : L"failed", hr);
+            if (!cancelled)
+                asb_alert(L"The snapshots could not be merged. The VM and its snapshots are as they were. "
+                          L"Check the free space on the VM's drive.");
+        }
+        inst->merging_snapshots = FALSE;
+    } else if (SUCCEEDED(hr)) {
         copy_side_file(job->side_dir, job->dest_dir, L"display_settings.json");
         copy_side_file(job->side_dir, job->dest_dir, L"language.json");
         if (job->is_import) {
@@ -4228,6 +4314,79 @@ static HRESULT start_disk_copy(DiskCopyJob *job, VmInstance *inst)
     }
     ResumeThread(slot->thread);
     return S_OK;
+}
+
+/* Bytes of every .vhdx in dir (not in its subfolders). */
+static ULONGLONG vhdx_bytes_in(const wchar_t *dir)
+{
+    wchar_t pattern[MAX_PATH];
+    WIN32_FIND_DATAW fd;
+    HANDLE find;
+    ULONGLONG total = 0;
+    swprintf_s(pattern, MAX_PATH, L"%s\\*.vhdx", dir);
+    find = FindFirstFileW(pattern, &fd);
+    if (find == INVALID_HANDLE_VALUE) return 0;
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+            total += ((ULONGLONG)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
+    } while (FindNextFileW(find, &fd));
+    FindClose(find);
+    return total;
+}
+
+ASB_API HRESULT asb_snap_flatten(AsbVm vm)
+{
+    int idx = vm_index_of(vm);
+    VmInstance *inst;
+    SnapshotTree *tree;
+    DiskCopyJob *job;
+    wchar_t vm_root[MAX_PATH], snaps[MAX_PATH];
+    ULARGE_INTEGER free_bytes;
+    ULONGLONG need;
+    HRESULT hr;
+
+    if (idx < 0) return E_INVALIDARG;
+    inst = &VM_AT(idx);
+    tree = &SNAP_AT(idx);
+    if (inst->is_template) return E_INVALIDARG;
+    hr = snapshot_change_allowed(idx, L"merge its snapshots");
+    if (FAILED(hr)) return hr;
+    if (tree->count == 0 && tree->base_branch_count == 0) {
+        asb_log(L"\"%s\" has no snapshots to merge.", inst->name);
+        return S_FALSE;
+    }
+    if (!get_vm_disk_root(inst->vhdx_path, vm_root)) return E_INVALIDARG;
+    swprintf_s(snaps, MAX_PATH, L"%s\\snapshots", vm_root);
+
+    /* The merged disk is written next to the others before they go. It can
+       be as large as all of them together. */
+    need = vhdx_bytes_in(vm_root) + vhdx_bytes_in(snaps);
+    if (GetDiskFreeSpaceExW(vm_root, &free_bytes, NULL, NULL) && free_bytes.QuadPart < need) {
+        wchar_t text[400];
+        swprintf_s(text, ARRAYSIZE(text),
+                   L"Merging the snapshots needs up to %llu GB free on the VM's drive while it works; "
+                   L"there are %llu GB. Nothing was changed.",
+                   (need >> 30) + 1, free_bytes.QuadPart >> 30);
+        asb_alert(text);
+        return HRESULT_FROM_WIN32(ERROR_DISK_FULL);
+    }
+
+    job = (DiskCopyJob *)calloc(1, sizeof(*job));
+    if (!job) return E_OUTOFMEMORY;
+    job->vm = vm;
+    job->id = inst->unique_id;
+    job->is_flatten = TRUE;
+    wcscpy_s(job->source, MAX_PATH, inst->vhdx_path);
+    wcscpy_s(job->dest_dir, MAX_PATH, vm_root);
+    parent_dir_of(inst->vhdx_path, job->side_dir, MAX_PATH);
+    swprintf_s(job->dest, MAX_PATH, L"%s\\disk.merged.vhdx", vm_root);
+    DeleteFileW(job->dest);     /* left by a merge that was interrupted */
+
+    asb_log(L"Merging the snapshots of \"%s\" into its main disk...", inst->name);
+    inst->merging_snapshots = TRUE;
+    hr = start_disk_copy(job, inst);
+    if (FAILED(hr)) inst->merging_snapshots = FALSE;
+    return hr;
 }
 
 ASB_API HRESULT asb_vm_export(AsbVm vm, const wchar_t *dest_parent)

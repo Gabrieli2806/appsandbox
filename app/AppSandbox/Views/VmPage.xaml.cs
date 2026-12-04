@@ -338,6 +338,7 @@ public sealed partial class VmPage : Page
         SnapshotNew.IsEnabled = !locked;
         SnapshotRename.IsEnabled = !locked && editable;
         SnapshotDelete.IsEnabled = !locked && editable;
+        SnapshotFlatten.IsEnabled = !locked && vm.HasSnapshots;
 
         string built = $"{vm.SnapshotSignature}|{current}|{selected}|{locked}";
         if (built == _treeBuilt) return;
@@ -476,6 +477,21 @@ public sealed partial class VmPage : Page
             HostBridge.Send("snapDeleteBranch", ("vmId", now.Id), ("snapIndex", selected.SnapIndex), ("branchIndex", selected.BranchIndex));
         else
             HostBridge.Send("snapDelete", ("vmId", now.Id), ("snapIndex", selected.SnapIndex));
+    }
+
+    /// <summary>Keep only the current state: it becomes the main disk and every snapshot goes.</summary>
+    private async void SnapshotFlatten_Click(object sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || vm.Running || vm.BuildingVhdx || !vm.HasSnapshots) return;
+        string tree = vm.SnapshotSignature;
+
+        bool confirmed = await Dialogs.Confirm(Loc.Get("Snap_FlattenTitle"),
+            Loc.GetFormat("Snap_FlattenMessage", DiskChoice.Current.Path(vm)),
+            Loc.Get("Snap_FlattenConfirm"), destructive: true);
+        if (!confirmed || Unchanged(tree) is not { } now) return;
+
+        S.DiskChoices.Remove(now.Id);
+        HostBridge.Send("snapFlatten", ("vmId", now.Id));
     }
 
     // ---------------------------------------------------------------- Actions

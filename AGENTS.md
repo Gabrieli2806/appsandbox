@@ -334,7 +334,11 @@ callback)` and `asb_host_command(json)`.
   `setVideoCodec`, `setVideoBitrate`, `setPerformanceMode`, `ejectIso`,
   `getVmIcon`, `setVmIcon`, `clearVmIcon`, `createShortcut`,
   `updateGuestTools`, `exportVm`, `importVm`, `snapTake`, `snapDelete`,
-  `snapDeleteBranch`, `snapRename`, `setViewerPrefs`,
+  `snapDeleteBranch`, `snapRename`, `snapFlatten` (keep only the current
+  state: `asb_snap_flatten` copies the disk chain into one new disk with
+  `vhdx_copy`, like an export, and only when that is complete and checked
+  puts it in place of `disk.vhdx` and deletes every snapshot and branch;
+  `mergingSnapshots` in the VM's JSON while it runs), `setViewerPrefs`,
   `setAutoUpdateGuestTools`, `setCloseBehavior`, `getMcpStatus`,
   `setMcpEnabled`, `setMcpReadOnly`, `getDiskSpace`, `browseDiskDirectory`,
   `browseImage`, `enableFeature`, `enableFeatureReboot`, `openFolder`,
@@ -643,6 +647,8 @@ agent. Keep it short and current.
     clipboard writer does not match `FORMAT_DATA_RESP` to its request and
     shares `g_clip_fmts` between threads without a lock; guest helpers have no
     invalid-parameter handler, so a `swprintf_s` path overflow ends them.
+  - "Keep only current state" (`asb_snap_flatten`) builds and its strings
+    check out, but it has not been run on a real VM yet.
   - D3DMappingLayers signature/digest check (`d3dlayers.c`) is unverified
     against a real download; if guests lose GL/Vulkan, relax it.
   - Not done: shortcuts by VM id (`--vm-id`), Start-menu shortcuts under

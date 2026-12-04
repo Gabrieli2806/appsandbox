@@ -404,4 +404,11 @@ Su imagen de disco se elimina de forma permanente.</value></data>
   <data name="Mcp_ReadOnly" xml:space="preserve"><value>Solo lectura</value></data>
   <data name="Mcp_ReadOnlyDesc" xml:space="preserve"><value>Los agentes pueden mirar (listar VM, capturas de pantalla, registros) pero no iniciar, cambiar ni eliminar nada.</value></data>
   <data name="Mcp_StillStarting" xml:space="preserve"><value>todavía se está iniciando</value></data>
+  <data name="Status_Merging" xml:space="preserve"><value>Combinando instantáneas {0}%</value></data>
+  <data name="VmSnapshotFlatten.Content" xml:space="preserve"><value>Dejar solo el estado actual</value></data>
+  <data name="Snap_FlattenTitle" xml:space="preserve"><value>¿Dejar solo el estado actual?</value></data>
+  <data name="Snap_FlattenMessage" xml:space="preserve"><value>El estado en que está la VM ahora ({0}) pasa a ser su disco principal, y se eliminan todas las instantáneas y ramas. No podrás volver a una instantánea anterior.
+
+Puede tardar varios minutos y necesita espacio libre para una segunda copia del disco mientras trabaja. No se elimina nada hasta que el disco nuevo está completo.</value></data>
+  <data name="Snap_FlattenConfirm" xml:space="preserve"><value>Dejar solo este estado</value></data>
 </root>

@@ -644,6 +644,7 @@ static void build_vm_json(JsonBuilder *jb, int i)
     jb_bool(jb, L"sshKeyDeployed", v->ssh_key_deployed);
     jb_bool(jb, L"copyingDisk", v->copying_disk);
     jb_int(jb, L"copyProgress", (int)v->copy_progress);
+    jb_bool(jb, L"mergingSnapshots", v->merging_snapshots);
     {
         wchar_t folder[MAX_PATH], nat_ip[32];
         const wchar_t *note = vm_note_get(v->unique_id), *pending = vm_pending_op(v->unique_id);
@@ -2336,7 +2337,9 @@ static void build_diagnostics(wchar_t *buf, size_t cap)
         VmInstance *v = asb_vm_instance(asb_vm_get(i));
         wchar_t state[64];
         if (!v) continue;
-        if (v->copying_disk) swprintf_s(state, ARRAYSIZE(state), L"copying disk %ld%%", (long)v->copy_progress);
+        if (v->copying_disk) swprintf_s(state, ARRAYSIZE(state), L"%s %ld%%",
+                                        v->merging_snapshots ? L"merging snapshots" : L"copying disk",
+                                        (long)v->copy_progress);
         else if (v->updating_tools) wcscpy_s(state, ARRAYSIZE(state), L"updating components");
         else if (v->starting) wcscpy_s(state, ARRAYSIZE(state), L"starting");
         else if (v->building_vhdx) swprintf_s(state, ARRAYSIZE(state), L"building disk %d%%", v->vhdx_progress);
@@ -3081,6 +3084,13 @@ static void handle_shell_message(const wchar_t *json)
         int vi, si;
         if (json_vm_index(json, &vi) && json_get_int(json, L"snapIndex", &si)) {
             notify_snapshot_failure(L"The snapshot could not be deleted", asb_snap_delete(asb_vm_get(vi), si));
+            send_vm_list();
+        }
+    } else if (wcscmp(action, L"snapFlatten") == 0) {
+        /* Keep only the current state (the shell has asked the user). */
+        int vi;
+        if (json_vm_index(json, &vi)) {
+            notify_snapshot_failure(L"The snapshots could not be merged", asb_snap_flatten(asb_vm_get(vi)));
             send_vm_list();
         }
     } else if (wcscmp(action, L"snapDeleteBranch") == 0) {

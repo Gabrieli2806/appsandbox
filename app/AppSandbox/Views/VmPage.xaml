@@ -196,6 +196,7 @@
                                 <Button x:Name="SnapshotNew" x:Uid="VmSnapshotNew" Click="SnapshotNew_Click" />
                                 <Button x:Name="SnapshotRename" x:Uid="VmSnapshotRename" Click="SnapshotRename_Click" />
                                 <Button x:Name="SnapshotDelete" x:Uid="VmSnapshotDelete" Click="SnapshotDelete_Click" />
+                                <Button x:Name="SnapshotFlatten" x:Uid="VmSnapshotFlatten" Click="SnapshotFlatten_Click" />
                             </StackPanel>
                         </Grid>
                         <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />

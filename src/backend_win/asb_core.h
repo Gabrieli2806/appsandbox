@@ -216,6 +216,13 @@ ASB_API HRESULT asb_vm_set_network(AsbVm vm, int mode);
 ASB_API HRESULT asb_snap_take(AsbVm vm, const wchar_t *name);
 ASB_API HRESULT asb_snap_delete(AsbVm vm, int snap_idx);
 ASB_API HRESULT asb_snap_new_branch(AsbVm vm, int snap_idx);
+/* Keep only the VM's current state: its disk chain (base, snapshots, the
+   current branch) is copied into one new disk that becomes the main disk,
+   and every snapshot and branch is deleted. Nothing is changed or deleted
+   until the copy is complete, so a failure or a cancel leaves the VM as it
+   was. VM stopped; runs in the background like an export
+   (VmInstance.copying_disk / copy_progress, merging_snapshots). */
+ASB_API HRESULT asb_snap_flatten(AsbVm vm);
 ASB_API HRESULT asb_snap_delete_branch(AsbVm vm, int snap_idx, int branch_idx);
 ASB_API HRESULT asb_snap_rename(AsbVm vm, int snap_idx, int branch_idx,
                                  const wchar_t *new_name);

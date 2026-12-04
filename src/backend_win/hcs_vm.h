@@ -88,6 +88,7 @@ typedef struct {
     volatile BOOL updating_tools; /* TRUE while guest components are copied into the stopped disk */
     volatile BOOL copying_disk;   /* TRUE while the VM is exported or imported (disk copy) */
     volatile LONG copy_progress;  /* 0..100 during copying_disk */
+    BOOL          merging_snapshots; /* the disk copy is asb_snap_flatten's, not an export */
     BOOL        vhdx_staging;    /* TRUE during file staging phase */
     int         vhdx_progress;   /* 0-100 progress percentage */
     wchar_t     vhdx_step[128];  /* Current step description */
