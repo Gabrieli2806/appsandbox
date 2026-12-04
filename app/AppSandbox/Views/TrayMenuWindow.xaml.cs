@@ -1,12 +1,6 @@
-using Microsoft.UI.Composition;
-using Microsoft.UI.Composition.SystemBackdrops;
-using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
-using WinRT;
-using WinRT.Interop;
 
 namespace AppSandbox.Views;
 
@@ -20,74 +14,26 @@ namespace AppSandbox.Views;
 public sealed partial class TrayMenuWindow : Window
 {
     private const double MenuWidth = 312;
-    private const int EdgeGap = 8;
-
-    private readonly nint _hwnd;
-    private DesktopAcrylicController? _acrylic;
-    private SystemBackdropConfiguration? _backdropConfig;
 
     public TrayMenuWindow()
     {
         InitializeComponent();
-        Title = "App Sandbox menu";
-        _hwnd = WindowNative.GetWindowHandle(this);
+        Title = Loc.Get("Tray_WindowTitle");
 
-        if (AppWindow.Presenter is OverlappedPresenter presenter)
-        {
-            presenter.SetBorderAndTitleBar(false, false);
-            presenter.IsAlwaysOnTop = true;
-            presenter.IsResizable = false;
-            presenter.IsMinimizable = false;
-            presenter.IsMaximizable = false;
-        }
-
-        AppWindow.IsShownInSwitchers = false;
+        // Borderless, topmost, out of the switchers, acrylic in the app theme; closes when you click away
+        // from it, and on Escape.
+        PopupChrome.Configure(this);
         Root.Width = MenuWidth;
-        Root.RequestedTheme = MainWindow.Current?.Theme ?? ElementTheme.Default;
 
-        FloatingWindow.StripFrame(_hwnd);
-        SetUpBackdrop();
-
-        // A menu closes when you click away from it.
-        Activated += (_, args) =>
-        {
-            if (args.WindowActivationState == WindowActivationState.Deactivated) Close();
-        };
-
-        Closed += (_, _) =>
-        {
-            AppState.Current.Changed -= Refresh;
-            _acrylic?.Dispose();
-            _acrylic = null;
-            _backdropConfig = null;
-        };
+        Closed += (_, _) => AppState.Current.Changed -= Refresh;
 
         // A VM that stops while the menu is open leaves it.
         AppState.Current.Changed += Refresh;
         Refresh();
     }
 
-    /// <summary>Places the menu by the pointer, above it when there is room, and shows it.</summary>
-    public void ShowNear(int cursorX, int cursorY)
-    {
-        Activate();
-
-        Root.UpdateLayout();
-        Root.Measure(new global::Windows.Foundation.Size(MenuWidth, double.PositiveInfinity));
-
-        double scale = FloatingWindow.Scale(this);
-        int width = (int)Math.Ceiling(MenuWidth * scale);
-        int height = (int)Math.Ceiling(Math.Max(Root.DesiredSize.Height, 120) * scale);
-        AppWindow.Resize(new SizeInt32(width, height));
-
-        var work = DisplayArea.GetFromPoint(new PointInt32(cursorX, cursorY), DisplayAreaFallback.Nearest).WorkArea;
-        int x = Math.Clamp(cursorX - width / 2, work.X + EdgeGap, Math.Max(work.X + EdgeGap, work.X + work.Width - width - EdgeGap));
-        int y = cursorY - height - EdgeGap;
-        if (y < work.Y + EdgeGap) y = Math.Min(cursorY + EdgeGap, work.Y + work.Height - height - EdgeGap);
-
-        AppWindow.Move(new PointInt32(x, Math.Max(y, work.Y + EdgeGap)));
-        Desktop.SetForegroundWindow(_hwnd);
-    }
+    /// <summary>Places the menu by the pointer, inside the work area, and shows it.</summary>
+    public void ShowNear(PointInt32 cursor) => PopupChrome.ShowNear(this, Root, MenuWidth, cursor);
 
     private void Refresh()
     {
@@ -101,20 +47,20 @@ public sealed partial class TrayMenuWindow : Window
 
         if (state.Exiting)
         {
-            StatusTitle.Text = "Exiting";
-            StatusDetail.Text = "Waiting for the VMs to shut down";
+            StatusTitle.Text = Loc.Get("Exit_Title");
+            StatusDetail.Text = Loc.Get("Tray_ExitingDetail");
         }
         else if (state.Core != CoreState.Ready)
         {
-            StatusTitle.Text = state.Core == CoreState.Starting ? "Starting…" : "Not ready";
-            StatusDetail.Text = state.Core == CoreState.Starting ? "Finding your virtual machines" : "Virtual Machine Platform is off";
+            StatusTitle.Text = Loc.Get(state.Core == CoreState.Starting ? "Common_Starting" : "Tray_NotReady");
+            StatusDetail.Text = Loc.Get(state.Core == CoreState.Starting ? "Tray_FindingVms" : "Prereq_Off");
         }
         else
         {
-            StatusTitle.Text = running.Count switch { 0 => "No VM running", 1 => "1 VM running", _ => running.Count + " VMs running" };
+            StatusTitle.Text = running.Count == 0 ? Loc.Get("Tray_NoVmRunning") : MainWindow.RunningLabel(running.Count);
             StatusDetail.Text = busy > 0
-                ? busy == 1 ? "1 more is being built, started or copied" : busy + " more are being built, started or copied"
-                : state.Vms.Count switch { 0 => "No virtual machines yet", 1 => "1 virtual machine", _ => state.Vms.Count + " virtual machines" };
+                ? busy == 1 ? Loc.Get("Tray_BusyOne") : Loc.GetFormat("Tray_BusyMany", busy)
+                : state.Vms.Count switch { 0 => Loc.Get("Library_NoVms"), 1 => Loc.Get("Tray_VmCountOne"), _ => Loc.GetFormat("Tray_VmCountMany", state.Vms.Count) };
         }
 
         VmRows.Children.Clear();
@@ -146,10 +92,13 @@ public sealed partial class TrayMenuWindow : Window
             // its rows stay but cannot be used.
             bool usable = !vm.Busy && !state.Exiting;
             string id = vm.Id;
-            VmRows.Children.Add(Item("", "Connect", usable && !vm.IsTemplate, () => HostBridge.Send("connectIddVm", ("vmId", id))));
-            VmRows.Children.Add(Item("", "Shut down", usable && !vm.ShuttingDown, () => HostBridge.Send("shutdownVm", ("vmId", id))));
-            VmRows.Children.Add(Item("", "Force stop…", usable, () => HostBridge.Send("confirmForceStop", ("vmId", id))));
+            VmRows.Children.Add(Item("", Loc.Get("Action_Connect"), usable && !vm.IsTemplate, () => HostBridge.Send("connectIddVm", ("vmId", id))));
+            VmRows.Children.Add(Item("", Loc.Get("Action_ShutDown"), usable && !vm.ShuttingDown, () => HostBridge.Send("shutdownVm", ("vmId", id))));
+            VmRows.Children.Add(Item("", Loc.Get("Action_ForceStop"), usable, () => HostBridge.Send("confirmForceStop", ("vmId", id))));
         }
+
+        // The height follows the rows; before the menu is shown this only sizes it.
+        PopupChrome.Relayout(this, Root, MenuWidth);
     }
 
     private Button Item(string glyph, string text, bool enabled, Action action)
@@ -183,34 +132,4 @@ public sealed partial class TrayMenuWindow : Window
     private void Settings_Click(object sender, RoutedEventArgs e) { Close(); MainWindow.Current?.ShowPage("settings"); }
 
     private void Exit_Click(object sender, RoutedEventArgs e) { Close(); MainWindow.Current?.RequestExit(); }
-
-    // ---------------------------------------------------------------- Chrome
-
-    private void SetUpBackdrop()
-    {
-        if (!DesktopAcrylicController.IsSupported()) return;
-
-        try
-        {
-            _backdropConfig = new SystemBackdropConfiguration
-            {
-                IsInputActive = true,
-                Theme = UiSettings.Current.Theme switch
-                {
-                    "Dark" => SystemBackdropTheme.Dark,
-                    "Light" => SystemBackdropTheme.Light,
-                    _ => SystemBackdropTheme.Default,
-                },
-            };
-
-            _acrylic = new DesktopAcrylicController { Kind = DesktopAcrylicKind.Base };
-            _acrylic.SetSystemBackdropConfiguration(_backdropConfig);
-            _acrylic.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
-        }
-        catch (Exception ex)
-        {
-            UiSettings.Log("Tray menu backdrop: " + ex.Message);
-            _acrylic = null;
-        }
-    }
 }

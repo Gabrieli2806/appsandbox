@@ -12,7 +12,7 @@ public sealed partial class VmPage : Page
     private static readonly (string Value, string Note)[] Presets =
     [
         ("1280x720", "HD"), ("1600x900", "HD+"), ("1920x1080", "Full HD"), ("1920x1200", "16:10"),
-        ("2560x1440", "QHD"), ("3440x1440", "Ultrawide"), ("3840x2160", "4K"),
+        ("2560x1440", "QHD"), ("3440x1440", Loc.Get("Display_Ultrawide")), ("3840x2160", "4K"),
     ];
     private static readonly int[] Rates = [60, 120, 144];
     private static readonly int[] Bitrates = [0, 20, 40, 60, 80, 100, 120, 150, 200, 300];
@@ -71,7 +71,7 @@ public sealed partial class VmPage : Page
         _updating = true;
 
         NameText.Text = vm.Name;
-        SubText.Text = vm.OsType + " · " + vm.GpuLabel + (vm.Running && vm.AgentOnline ? " · agent connected" : "");
+        SubText.Text = vm.OsLabel + " · " + vm.GpuLabel + (vm.Running && vm.AgentOnline ? " · " + Loc.Get("Vm_AgentConnected") : "");
         StatusBadge.Apply(vm, StatusText, StatusDot, StatusRing);
 
         var image = VmIcons.Get(vm);
@@ -149,10 +149,10 @@ public sealed partial class VmPage : Page
     {
         var facts = new List<(string, string)>
         {
-            ("Status", vm.Status.Label),
-            ("Operating system", vm.OsType + (vm.IsTemplate ? " (template)" : "")),
-            ("In-VM agent", vm.IsOther ? "Not used (manual install)" : !vm.Running ? "VM is off" : vm.AgentOnline ? "Connected" : "Not connected"),
-            ("Network", vm.NetworkLabel),
+            (Loc.Get("Fact_Status"), vm.Status.Label),
+            (Loc.Get("Fact_Os"), vm.OsLabel + (vm.IsTemplate ? " " + Loc.Get("Fact_TemplateSuffix") : "")),
+            (Loc.Get("Fact_Agent"), Loc.Get(vm.IsOther ? "Agent_NotUsed" : !vm.Running ? "Agent_VmOff" : vm.AgentOnline ? "Agent_Connected" : "Agent_NotConnected")),
+            (Loc.Get("Label_Network"), vm.NetworkLabel),
         };
 
         // NAT: the address the VM gets. A manual-install VM needs it set by
@@ -160,11 +160,11 @@ public sealed partial class VmPage : Page
         if (vm.NatIp.Length > 0)
         {
             int dot = vm.NatIp.LastIndexOf('.');
-            facts.Add(("IP address", vm.NatIp + "/24" + (dot > 0 ? " · gateway " + vm.NatIp[..dot] + ".1" : "")));
+            facts.Add((Loc.Get("Fact_Ip"), vm.NatIp + "/24" + (dot > 0 ? " · " + Loc.GetFormat("Fact_Gateway", vm.NatIp[..dot] + ".1") : "")));
         }
-        if (vm.SshEnabled && vm.SshPort > 0) facts.Add(("SSH", "localhost:" + vm.SshPort + (vm.SshState == 4 ? " (key deployed)" : "")));
-        if (vm.HasSnapshots) facts.Add(("Boots from", DiskChoiceOf(vm).Path(vm)));
-        if (vm.DiskDirectory.Length > 0) facts.Add(("Disk folder", vm.DiskDirectory));
+        if (vm.SshEnabled && vm.SshPort > 0) facts.Add(("SSH", "localhost:" + vm.SshPort + (vm.SshState == 4 ? " " + Loc.Get("Fact_KeyDeployedSuffix") : "")));
+        if (vm.HasSnapshots) facts.Add((Loc.Get("Fact_BootsFrom"), DiskChoiceOf(vm).Path(vm)));
+        if (vm.DiskDirectory.Length > 0) facts.Add((Loc.Get("Fact_DiskFolder"), vm.DiskDirectory));
         Fill(OverviewRows, facts);
 
         FilesCard.Visibility = vm.VmFolder.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -176,16 +176,13 @@ public sealed partial class VmPage : Page
 
         bool auto = S.Host.AutoUpdateGuestTools;
         ToolsText.Text =
-            vm.UpdatingTools ? "Copying this version’s agent, helpers and display driver into the VM’s disk…"
-            : !vm.InstallComplete ? "Installed with the VM. Available to update once Windows setup has finished."
-            : vm.GuestToolsOutdated
-                ? "This version of App Sandbox has newer components than this VM (agent, helpers, display driver). " +
-                  (auto ? "They are copied in automatically the next time the VM starts, or now: " : "Update them now: ") +
-                  "the VM must be stopped. The display driver installs during the next start."
-            : "Up to date with this version of App Sandbox.";
+            Loc.Get(vm.UpdatingTools ? "Tools_Copying"
+            : !vm.InstallComplete ? "Tools_NotYet"
+            : vm.GuestToolsOutdated ? (auto ? "Tools_OutdatedAuto" : "Tools_OutdatedManual")
+            : "Tools_UpToDate");
         ToolsButton.IsEnabled = !vm.Running && !vm.Busy && vm.InstallComplete;
         ToolsButton.Style = Forms.Res(vm.GuestToolsOutdated ? "AccentButtonStyle" : "DefaultButtonStyle");
-        ToolTipService.SetToolTip(ToolsButton, vm.Running ? "Shut the VM down first" : null);
+        ToolTipService.SetToolTip(ToolsButton, vm.Running ? Loc.Get("Tools_ShutDownFirst") : null);
     }
 
     // ---------------------------------------------------------------- Hardware
@@ -194,14 +191,14 @@ public sealed partial class VmPage : Page
     {
         Fill(HardwareRows,
         [
-            ("Processors", vm.CpuCores + (vm.CpuCores == 1 ? " core" : " cores")),
-            ("Memory", $"{VmInfo.RamLabel(vm.RamMb)} ({vm.RamMb} MB)"),
-            ("Disk", vm.HddGb + " GB"),
-            ("GPU", vm.GpuLabel),
-            ("Network", vm.NetworkLabel),
+            (Loc.Get("Label_Processors"), vm.CpuCores == 1 ? Loc.Get("Unit_OneCore") : Loc.GetFormat("Unit_Cores", vm.CpuCores)),
+            (Loc.Get("Label_Memory"), $"{VmInfo.RamLabel(vm.RamMb)} ({vm.RamMb} MB)"),
+            (Loc.Get("Label_Disk"), vm.HddGb + " GB"),
+            (Loc.Get("Label_Gpu"), vm.GpuLabel),
+            (Loc.Get("Label_Network"), vm.NetworkLabel),
         ]);
         EditButton.IsEnabled = !vm.Running && !vm.Busy;
-        ToolTipService.SetToolTip(EditButton, EditButton.IsEnabled ? null : "Stop the VM to change its hardware");
+        ToolTipService.SetToolTip(EditButton, EditButton.IsEnabled ? null : Loc.Get("Hardware_StopToEdit"));
     }
 
     // ---------------------------------------------------------------- Display
@@ -215,25 +212,22 @@ public sealed partial class VmPage : Page
         if (driver == 0)
         {
             DisplayNote.Severity = InfoBarSeverity.Warning;
-            DisplayNote.Title = "This VM has the older display driver";
-            DisplayNote.Message = "It stays at 1920 × 1080 at 60 Hz. " + (vm.Running
-                ? auto ? "Shut the VM down and start it again: App Sandbox updates its components before it starts."
-                       : "Shut the VM down, then use Update guest components."
-                : "Update its guest components, then start the VM.");
+            DisplayNote.Title = Loc.Get("DisplayOld_Title");
+            DisplayNote.Message = Loc.Get(vm.Running
+                ? auto ? "DisplayOld_RunningAuto" : "DisplayOld_RunningManual"
+                : "DisplayOld_Stopped");
         }
         else if (driver >= 2)
         {
             DisplayNote.Severity = InfoBarSeverity.Success;
             DisplayNote.Title = "";
-            DisplayNote.Message = "The display driver in this VM supports these settings. Changes apply in a few seconds.";
+            DisplayNote.Message = Loc.Get("Display_Supported");
         }
         else
         {
             DisplayNote.Severity = InfoBarSeverity.Informational;
             DisplayNote.Title = "";
-            DisplayNote.Message = vm.Running
-                ? "Open the VM window to apply changes and check the VM’s display driver."
-                : "Saved now; applied when the VM window opens.";
+            DisplayNote.Message = Loc.Get(vm.Running ? "Display_OpenWindow" : "Display_SavedNow");
         }
 
         string lists = $"{vm.DisplayResolution}|{vm.DisplayHz}|{vm.DisplayBitrate}";
@@ -247,28 +241,28 @@ public sealed partial class VmPage : Page
         Forms.SelectTag(StreamCombo, performance ? "performance" : "quality");
         int video = vm.DisplayVideo;
         StreamNote.Text =
-            performance && video == 1 ? "Active: the VM’s GPU is encoding the picture" + (vm.DisplayVideoCodec.Length > 0 ? $" ({vm.DisplayVideoCodec})." : ".")
-            : performance && driver is >= 0 and < 3 ? "Needs the updated display driver: shut the VM down and update its guest components."
-            : performance && video == 2 ? "Not active: the VM’s GPU has no hardware video encoder (GPU partitioning off?) or this PC cannot decode H.264. Showing exact pixels instead; the VM window’s log has details."
-            : performance && video == 0 ? "Starting…"
-            : performance ? "Applied when the VM window is open. Needs GPU partitioning so the VM has a hardware video encoder."
+            performance && video == 1 ? (vm.DisplayVideoCodec.Length > 0 ? Loc.GetFormat("Stream_ActiveCodec", vm.DisplayVideoCodec) : Loc.Get("Stream_Active"))
+            : performance && driver is >= 0 and < 3 ? Loc.Get("Stream_NeedsDriver")
+            : performance && video == 2 ? Loc.Get("Stream_NotActive")
+            : performance && video == 0 ? Loc.Get("Common_Starting")
+            : performance ? Loc.Get("Stream_Applied")
             : "";
         StreamNote.Visibility = StreamNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         StreamOptions.Visibility = performance ? Visibility.Visible : Visibility.Collapsed;
 
         Forms.SelectTag(CodecCombo, vm.DisplayCodec);
-        string inUse = vm.DisplayVideoCodec.Length > 0 ? $"In use: {vm.DisplayVideoCodec}. " : "";
-        CodecNote.Text = inUse + (
-            vm.DisplayCodec != "h264" && !S.Host.HevcDecoder ? "HEVC needs “HEVC Video Extensions” from the Microsoft Store on this PC; until then H.264 is used."
-            : vm.DisplayCodec == "auto" ? "Auto uses HEVC (sharper at the same bit rate) when this PC and the VM’s GPU support it, otherwise H.264."
-            : "More bit rate gives a sharper picture in fast motion.");
+        string inUse = vm.DisplayVideoCodec.Length > 0 ? Loc.GetFormat("Codec_InUse", vm.DisplayVideoCodec) + " " : "";
+        CodecNote.Text = inUse + Loc.Get(
+            vm.DisplayCodec != "h264" && !S.Host.HevcDecoder ? "Codec_NeedsHevc"
+            : vm.DisplayCodec == "auto" ? "Codec_AutoNote"
+            : "Codec_BitrateNote");
     }
 
     /// <summary>Resolution (Adaptive, the presets, and whatever else is saved), refresh rate and bit rate.</summary>
     private void FillDisplayLists(VmInfo vm)
     {
         ResolutionCombo.Items.Clear();
-        ResolutionCombo.Items.Add(new ComboBoxItem { Content = "Adaptive (follows the window)", Tag = "adaptive" });
+        ResolutionCombo.Items.Add(new ComboBoxItem { Content = Loc.Get("Display_Adaptive"), Tag = "adaptive" });
         foreach (var (value, note) in Presets)
             ResolutionCombo.Items.Add(new ComboBoxItem { Content = value.Replace("x", " × ") + "  ·  " + note, Tag = value });
         if (vm.DisplayResolution != "adaptive" && Presets.All(p => p.Value != vm.DisplayResolution))
@@ -282,7 +276,7 @@ public sealed partial class VmPage : Page
 
         BitrateCombo.Items.Clear();
         foreach (int rate in Bitrates.Contains(vm.DisplayBitrate) ? Bitrates : [.. Bitrates, vm.DisplayBitrate])
-            BitrateCombo.Items.Add(new ComboBoxItem { Content = rate == 0 ? "Auto" : rate + " Mbit/s", Tag = rate });
+            BitrateCombo.Items.Add(new ComboBoxItem { Content = rate == 0 ? Loc.Get("Display_BitrateAuto") : rate + " Mbit/s", Tag = rate });
         Forms.SelectTag(BitrateCombo, vm.DisplayBitrate);
     }
 
@@ -333,12 +327,12 @@ public sealed partial class VmPage : Page
             SnapshotWarn.Visibility = Visibility.Collapsed;
         }
 
-        SnapshotCurrent.Text = "Current: " + DiskChoice.Current.Path(vm);
-        SnapshotHelp.Text = locked ? "Stop the VM to select a different disk or manage snapshots."
-            : !vm.HasSnapshots ? "No snapshots. This VM uses its original disk."
-            : choice.IsCurrent ? "The next start resumes the current disk. A frozen disk will start in a new branch."
-            : selected.BranchIndex >= 0 ? "The next start resumes this branch."
-            : "The next start creates a new branch from this disk.";
+        SnapshotCurrent.Text = Loc.GetFormat("Snap_Current", DiskChoice.Current.Path(vm));
+        SnapshotHelp.Text = Loc.Get(locked ? "Snap_Locked"
+            : !vm.HasSnapshots ? "Snap_None"
+            : choice.IsCurrent ? "Snap_ResumeCurrent"
+            : selected.BranchIndex >= 0 ? "Snap_ResumeBranch"
+            : "Snap_NewBranchFrom");
 
         bool editable = selected.SnapshotOf(vm) is not null || selected.BranchOf(vm) is not null;
         SnapshotNew.IsEnabled = !locked;
@@ -354,7 +348,7 @@ public sealed partial class VmPage : Page
         void Add(DiskChoice value, int depth, string name, string meta)
         {
             var text = new StackPanel { Spacing = 1 };
-            text.Children.Add(new TextBlock { Text = name + (value == current ? " (current)" : "") });
+            text.Children.Add(new TextBlock { Text = name + (value == current ? " " + Loc.Get("Snap_CurrentSuffix") : "") });
             if (meta.Length > 0) text.Children.Add(Forms.Caption(meta));
 
             var row = new RadioButton
@@ -383,9 +377,9 @@ public sealed partial class VmPage : Page
         {
             for (int b = 0; b < branches.Count; b++)
             {
-                string meta = branches[b].Date.Length > 0 ? "Modified " + branches[b].Date : "";
-                if (branches[b].SizeGb.Length > 0) meta += (meta.Length > 0 ? " · " : "") + branches[b].SizeGb + " GB including parent disks";
-                Add(new(snapIndex, b), depth, branches[b].Name.Length > 0 ? branches[b].Name : "branch " + (b + 1), meta);
+                string meta = branches[b].Date.Length > 0 ? Loc.GetFormat("Snap_Modified", branches[b].Date) : "";
+                if (branches[b].SizeGb.Length > 0) meta += (meta.Length > 0 ? " · " : "") + Loc.GetFormat("Snap_SizeWithParents", branches[b].SizeGb);
+                Add(new(snapIndex, b), depth, branches[b].Name.Length > 0 ? branches[b].Name : Loc.GetFormat("Disk_BranchNumber", b + 1), meta);
             }
         }
 
@@ -396,13 +390,13 @@ public sealed partial class VmPage : Page
             {
                 if (vm.Snapshots[i].Parent != parent || depth > 64) continue;
                 var snapshot = vm.Snapshots[i];
-                Add(new(i, -1), depth, snapshot.Name, (snapshot.Date.Length > 0 ? "Created " + snapshot.Date + " · " : "") + "New branch on start");
+                Add(new(i, -1), depth, snapshot.Name, (snapshot.Date.Length > 0 ? Loc.GetFormat("Snap_Created", snapshot.Date) + " · " : "") + Loc.Get("Snap_NewBranchOnStart"));
                 AddBranches(snapshot.Branches, i, depth + 1);
                 AddSnapshots(i, depth + 1);
             }
         }
 
-        Add(DiskChoice.Base, 0, "Base", vm.HasSnapshots ? "New branch on start" : "Original disk");
+        Add(DiskChoice.Base, 0, Loc.Get("Disk_Base"), Loc.Get(vm.HasSnapshots ? "Snap_NewBranchOnStart" : "Snap_OriginalDisk"));
         if (vm.HasSnapshots)
         {
             AddBranches(vm.BaseBranches, -2, 1);
@@ -416,7 +410,7 @@ public sealed partial class VmPage : Page
         if (Vm is not { } vm || vm.Running || vm.BuildingVhdx) return null;
         if (vm.SnapshotSignature == tree) return vm;
 
-        SnapshotWarn.Text = "Snapshots changed. Select the disk again.";
+        SnapshotWarn.Text = Loc.Get("Snap_ChangedWarn");
         SnapshotWarn.Visibility = Visibility.Visible;
         return null;
     }
@@ -426,9 +420,9 @@ public sealed partial class VmPage : Page
         if (Vm is not { } vm || vm.Running || vm.BuildingVhdx) return;
         string tree = vm.SnapshotSignature;
 
-        string? name = await Dialogs.Prompt("New snapshot",
-            "Freeze the current disk as a new snapshot; the VM continues on a new branch of it. Snapshots are frozen points in time that you can create independent branches from.",
-            "Snapshot name", "Snapshot " + (vm.Snapshots.Count + 1), "Create");
+        string? name = await Dialogs.Prompt(Loc.Get("Snap_NewTitle"),
+            Loc.Get("Snap_NewMessage"),
+            Loc.Get("Snap_NameLabel"), Loc.GetFormat("Snap_DefaultName", vm.Snapshots.Count + 1), Loc.Get("Common_Create"));
         if (name is null || Unchanged(tree) is not { } now) return;
         HostBridge.Send("snapTake", ("vmId", now.Id), ("name", name));
     }
@@ -441,7 +435,7 @@ public sealed partial class VmPage : Page
         if (old is null) return;
         string tree = vm.SnapshotSignature;
 
-        string? name = await Dialogs.Prompt("Rename", "Enter a new name:", "Name", old, "Rename");
+        string? name = await Dialogs.Prompt(Loc.Get("Rename_Title"), Loc.Get("Rename_Message"), Loc.Get("Rename_Label"), old, Loc.Get("Rename_Confirm"));
         if (name is null || name == old || Unchanged(tree) is not { } now) return;
 
         if (selected.BranchIndex >= 0)
@@ -465,16 +459,16 @@ public sealed partial class VmPage : Page
             var child = vm.Snapshots.FirstOrDefault(s => s.Parent == selected.SnapIndex);
             if (child is not null)
             {
-                await Dialogs.Alert("Snapshot in use",
-                    $"Snapshot \"{child.Name}\" was taken on \"{snapshot!.Name}\" and depends on its disk. Delete \"{child.Name}\" first.");
+                await Dialogs.Alert(Loc.Get("Snap_InUseTitle"),
+                    Loc.GetFormat("Snap_InUseMessage", child.Name, snapshot!.Name));
                 return;
             }
         }
 
-        bool confirmed = await Dialogs.Confirm(branch is not null ? "Delete branch?" : "Delete snapshot?",
-            branch is not null ? $"Delete branch \"{branch.Name}\"? Its parent disk will be kept."
-                               : $"Delete snapshot \"{snapshot!.Name}\" and all its branches?",
-            "Delete", destructive: true);
+        bool confirmed = await Dialogs.Confirm(Loc.Get(branch is not null ? "Snap_DeleteBranchTitle" : "Snap_DeleteSnapshotTitle"),
+            branch is not null ? Loc.GetFormat("Snap_DeleteBranchMessage", branch.Name)
+                               : Loc.GetFormat("Snap_DeleteSnapshotMessage", snapshot!.Name),
+            Loc.Get("Common_Delete"), destructive: true);
         if (!confirmed || Unchanged(tree) is not { } now) return;
 
         S.DiskChoices.Remove(now.Id);

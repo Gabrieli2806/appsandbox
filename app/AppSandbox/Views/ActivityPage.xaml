@@ -11,26 +11,26 @@
                 <FontIcon Glyph="&#xE9D9;" Style="{StaticResource PageIconGlyphStyle}" />
             </Border>
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                <TextBlock Text="Activity" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock x:Uid="ActivityTitle" Style="{StaticResource TitleTextBlockStyle}" />
                 <TextBlock x:Name="SummaryText" Style="{StaticResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </StackPanel>
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                 <Button Click="Copy_Click">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xE8C8;" FontSize="14" />
-                        <TextBlock Text="Copy" />
+                        <TextBlock x:Uid="ActivityCopy" />
                     </StackPanel>
                 </Button>
                 <Button Click="Clear_Click">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xE74D;" FontSize="14" />
-                        <TextBlock Text="Clear" />
+                        <TextBlock x:Uid="ActivityClear" />
                     </StackPanel>
                 </Button>
-                <Button Click="ShowFile_Click" ToolTipService.ToolTip="The full log on disk: appsandbox.log">
+                <Button x:Uid="ActivityShowFileButton" Click="ShowFile_Click">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon Glyph="&#xE838;" FontSize="14" />
-                        <TextBlock Text="Show log file" />
+                        <TextBlock x:Uid="ActivityShowFile" />
                     </StackPanel>
                 </Button>
             </StackPanel>

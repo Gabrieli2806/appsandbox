@@ -11,18 +11,16 @@ public partial class App : Application
 
     public App()
     {
+        // Development only: ASB_LANG=es starts in that language (a start without it removes the override).
+        Loc.ApplyDevLanguage("ASB_LANG");
+        // The VMs live in this process: a page that fails must not take them down.
+        CrashHandler.Install(this, keepRunning: true);
         InitializeComponent();
 #if DEBUG
         // Debug builds only: every exception, also the ones something catches.
         AppDomain.CurrentDomain.FirstChanceException += (_, e) =>
             UiSettings.Log("First chance: " + e.Exception.GetType().Name + ": " + e.Exception.Message + " @ " + (e.Exception.StackTrace?.Split('\n').FirstOrDefault()?.Trim() ?? ""));
 #endif
-        UnhandledException += (_, e) =>
-        {
-            // The VMs live in this process: a page that fails must not take them down.
-            UiSettings.Log("Unhandled: " + e.Exception);
-            e.Handled = true;
-        };
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)

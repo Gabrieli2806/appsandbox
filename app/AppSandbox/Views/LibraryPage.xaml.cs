@@ -58,16 +58,16 @@ public sealed partial class LibraryPage : Page
 
         SummaryText.Text = S.Core switch
         {
-            CoreState.Starting => "Starting…",
-            CoreState.PrereqReboot => "Restart Windows to finish setup",
-            CoreState.PrereqMissing or CoreState.PrereqEnabling or CoreState.PrereqFailed => "Virtual Machine Platform is off",
-            _ => vms.Count == 0 ? "No virtual machines yet" : $"{running} running · {vms.Count - running} stopped",
+            CoreState.Starting => Loc.Get("Common_Starting"),
+            CoreState.PrereqReboot => Loc.Get("Prereq_RebootTitle"),
+            CoreState.PrereqMissing or CoreState.PrereqEnabling or CoreState.PrereqFailed => Loc.Get("Prereq_Off"),
+            _ => vms.Count == 0 ? Loc.Get("Library_NoVms") : Loc.GetFormat("Library_Summary", running, vms.Count - running),
         };
 
         bool usable = S.CanUseVms && !S.Exiting;
         NewButton.IsEnabled = usable;
         ImportButton.IsEnabled = usable;
-        ToolTipService.SetToolTip(NewButton, S.CanUseVms ? null : "Virtual Machine Platform must be on first");
+        ToolTipService.SetToolTip(NewButton, S.CanUseVms ? null : Loc.Get("Library_NeedsPlatform"));
 
         FilterRow.Visibility = vms.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
@@ -110,26 +110,26 @@ public sealed partial class LibraryPage : Page
         switch (S.Core)
         {
             case CoreState.PrereqMissing:
-                PrereqTitle.Text = "Turn on Virtual Machine Platform";
-                PrereqText.Text = "App Sandbox runs its VMs on this Windows feature. Turning it on takes a minute and may need a restart.";
-                PrereqButton.Content = "Turn on";
+                PrereqTitle.Text = Loc.Get("Prereq_MissingTitle");
+                PrereqText.Text = Loc.Get("Prereq_MissingText");
+                PrereqButton.Content = Loc.Get("Prereq_TurnOn");
                 break;
             case CoreState.PrereqEnabling:
-                PrereqTitle.Text = "Turning on Virtual Machine Platform…";
-                PrereqText.Text = S.PrereqProgress > 0 ? S.PrereqProgress + "%" : "Windows is adding the feature.";
+                PrereqTitle.Text = Loc.Get("Prereq_EnablingTitle");
+                PrereqText.Text = S.PrereqProgress > 0 ? S.PrereqProgress + "%" : Loc.Get("Prereq_EnablingText");
                 PrereqProgress.Value = S.PrereqProgress;
                 PrereqProgress.Visibility = Visibility.Visible;
                 PrereqButton.Visibility = Visibility.Collapsed;
                 break;
             case CoreState.PrereqReboot:
-                PrereqTitle.Text = "Restart Windows to finish setup";
-                PrereqText.Text = "Virtual Machine Platform is installed and starts working after a restart. Save your work in other apps first.";
-                PrereqButton.Content = "Restart now…";
+                PrereqTitle.Text = Loc.Get("Prereq_RebootTitle");
+                PrereqText.Text = Loc.Get("Prereq_RebootText");
+                PrereqButton.Content = Loc.Get("Prereq_RestartButton");
                 break;
             default:
-                PrereqTitle.Text = "Virtual Machine Platform could not be turned on";
-                PrereqText.Text = "Turn it on yourself: open \"Turn Windows features on or off\", tick Virtual Machine Platform, restart Windows, then open App Sandbox again. Details are in Activity.";
-                PrereqButton.Content = "Try again";
+                PrereqTitle.Text = Loc.Get("Prereq_FailedTitle");
+                PrereqText.Text = Loc.Get("Prereq_FailedText");
+                PrereqButton.Content = Loc.Get("Prereq_TryAgain");
                 break;
         }
     }
@@ -149,14 +149,14 @@ public sealed partial class LibraryPage : Page
 
         if (starting)
         {
-            EmptyTitle.Text = "Starting App Sandbox…";
-            EmptyText.Text = "Checking Windows features and your GPUs, and finding your virtual machines.";
+            EmptyTitle.Text = Loc.Get("Empty_StartingTitle");
+            EmptyText.Text = Loc.Get("Empty_StartingText");
         }
         else if (S.Vms.Count == 0)
         {
-            EmptyTitle.Text = "Create your first virtual machine";
-            EmptyText.Text = "Windows 11, set up automatically from an installer image, or any other system you install yourself from its ISO.";
-            EmptyButton.Content = "New VM";
+            EmptyTitle.Text = Loc.Get("Empty_FirstTitle");
+            EmptyText.Text = Loc.Get("Empty_FirstText");
+            EmptyButton.Content = Loc.Get("Empty_NewVm");
             EmptyButton.Tag = "new";
             EmptyButton.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
             EmptyButton.IsEnabled = S.CanUseVms && !S.Exiting;
@@ -164,9 +164,9 @@ public sealed partial class LibraryPage : Page
         else
         {
             string query = SearchBox.Text.Trim();
-            EmptyTitle.Text = query.Length > 0 ? $"No VMs match \"{query}\"" : "No VMs here";
+            EmptyTitle.Text = query.Length > 0 ? Loc.GetFormat("Empty_NoMatch", query) : Loc.Get("Empty_NoneHere");
             EmptyText.Text = "";
-            EmptyButton.Content = "Show all VMs";
+            EmptyButton.Content = Loc.Get("Empty_ShowAll");
             EmptyButton.Tag = "all";
             EmptyButton.Style = (Style)Application.Current.Resources["DefaultButtonStyle"];
             EmptyButton.IsEnabled = true;
@@ -202,7 +202,7 @@ public sealed partial class LibraryPage : Page
     {
         if (S.Core == CoreState.PrereqReboot)
         {
-            if (await Dialogs.Confirm("Restart Windows now?", "Windows closes every app and restarts. Save your work first.", "Restart now"))
+            if (await Dialogs.Confirm(Loc.Get("Restart_Title"), Loc.Get("Restart_Message"), Loc.Get("Restart_Confirm")))
                 HostBridge.Send("enableFeatureReboot");
             return;
         }

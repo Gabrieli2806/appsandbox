@@ -22,10 +22,10 @@ internal static class EditVmDialog
 
         var host = state.Host;
         var panel = Forms.Stack(14,
-            Forms.Row("Memory", Forms.Line(ram, new TextBlock { Text = "MB" }), Forms.Caption($"This PC has {host.HostRamMb} MB; running VMs use {host.VmRamMb} MB.")),
-            Forms.Row("Processors", cores, Forms.Caption($"This PC has {host.HostCores} cores; running VMs use {host.VmCores}.")),
-            Forms.Row("GPU", gpu),
-            Forms.Row("Network", network),
+            Forms.Row(Loc.Get("Label_Memory"), Forms.Line(ram, new TextBlock { Text = "MB" }), Forms.Caption(Loc.GetFormat("Edit_RamHost", host.HostRamMb, host.VmRamMb))),
+            Forms.Row(Loc.Get("Label_Processors"), cores, Forms.Caption(Loc.GetFormat("Edit_CoresHost", host.HostCores, host.VmCores))),
+            Forms.Row(Loc.Get("Label_Gpu"), gpu),
+            Forms.Row(Loc.Get("Label_Network"), network),
             warning);
         panel.MinWidth = 440;
 
@@ -34,10 +34,10 @@ internal static class EditVmDialog
 
         var dialog = new ContentDialog
         {
-            Title = "Edit " + vm.Name,
+            Title = Loc.GetFormat("Edit_Title", vm.Name),
             Content = panel,
-            PrimaryButtonText = "Save",
-            CloseButtonText = "Cancel",
+            PrimaryButtonText = Loc.Get("Common_Save"),
+            CloseButtonText = Loc.Get("Common_Cancel"),
             DefaultButton = ContentDialogButton.Primary,
         };
 
@@ -49,12 +49,12 @@ internal static class EditVmDialog
         string? Problem()
         {
             var now = state.Find(vmId);
-            if (now is null) return "This VM no longer exists.";
-            if (now.Running || now.BuildingVhdx || now.Starting) return "Stop the VM before editing its configuration.";
+            if (now is null) return Loc.Get("Edit_ErrGone");
+            if (now.Running || now.BuildingVhdx || now.Starting) return Loc.Get("Edit_ErrRunning");
             if (now.RamMb != ram0 || now.CpuCores != cores0 || now.NetworkMode != net0 || now.GpuMode != gpuMode0 || now.GpuId != gpuId0)
-                return "These settings changed in another interface. Reopen this editor to review the latest values.";
-            if (Forms.Whole(cores) is not >= 1) return "CPU cores must be a whole number of at least 1.";
-            if (Forms.Whole(ram) is not { } mb || (mb != ram0 && mb < MinimumRamMb)) return $"RAM must be a whole number of at least {MinimumRamMb} MB.";
+                return Loc.Get("Edit_ErrChanged");
+            if (Forms.Whole(cores) is not >= 1) return Loc.Get("Edit_ErrCores");
+            if (Forms.Whole(ram) is not { } mb || (mb != ram0 && mb < MinimumRamMb)) return Loc.GetFormat("Edit_ErrRam", MinimumRamMb);
             return null;
         }
 

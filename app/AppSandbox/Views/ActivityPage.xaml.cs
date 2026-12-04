@@ -75,7 +75,7 @@ public sealed partial class ActivityPage : Page
     }
 
     private void UpdateSummary()
-        => SummaryText.Text = Lines.Items.Count == 0 ? "Nothing yet" : Lines.Items.Count == 1 ? "1 line" : Lines.Items.Count + " lines";
+        => SummaryText.Text = Lines.Items.Count == 0 ? Loc.Get("Activity_Empty") : Lines.Items.Count == 1 ? Loc.Get("Activity_OneLine") : Loc.GetFormat("Activity_Lines", Lines.Items.Count);
 
     private static T? FindChild<T>(DependencyObject parent) where T : DependencyObject
     {
@@ -93,7 +93,7 @@ public sealed partial class ActivityPage : Page
         var data = new DataPackage();
         data.SetText(string.Join("\r\n", S.Log));
         Clipboard.SetContent(data);
-        MainWindow.Current?.ShowNotice(new("info", "", $"Activity copied ({S.Log.Count} lines)."));
+        MainWindow.Current?.ShowNotice(new("info", "", Loc.GetFormat("Activity_Copied", S.Log.Count)));
     }
 
     private void Clear_Click(object sender, RoutedEventArgs e) => S.ClearLog();

@@ -14,20 +14,20 @@
                     <FontIcon Glyph="&#xE7F4;" Style="{StaticResource PageIconGlyphStyle}" />
                 </Border>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock Text="Virtual machines" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock x:Uid="LibraryTitle" Style="{StaticResource TitleTextBlockStyle}" />
                     <TextBlock x:Name="SummaryText" Style="{StaticResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Button x:Name="ImportButton" Click="Import_Click" ToolTipService.ToolTip="Import an exported VM (vm.json) or a .vhdx disk">
+                    <Button x:Name="ImportButton" x:Uid="LibraryImportButton" Click="Import_Click">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon Glyph="&#xE8B5;" FontSize="14" />
-                            <TextBlock Text="Import" />
+                            <TextBlock x:Uid="LibraryImport" />
                         </StackPanel>
                     </Button>
                     <Button x:Name="NewButton" Style="{StaticResource AccentButtonStyle}" Click="New_Click">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon Glyph="&#xE710;" FontSize="14" />
-                            <TextBlock Text="New VM" />
+                            <TextBlock x:Uid="LibraryNewVm" />
                         </StackPanel>
                     </Button>
                 </StackPanel>
@@ -35,12 +35,12 @@
 
             <!-- Find one among many. -->
             <Grid x:Name="FilterRow" ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,8,0,0">
-                <AutoSuggestBox x:Name="SearchBox" PlaceholderText="Search VMs" QueryIcon="Find" Width="320" HorizontalAlignment="Left" VerticalAlignment="Center"
+                <AutoSuggestBox x:Name="SearchBox" x:Uid="LibrarySearch" QueryIcon="Find" Width="320" HorizontalAlignment="Left" VerticalAlignment="Center"
                                 TextChanged="Search_TextChanged" />
                 <SelectorBar x:Name="FilterBar" Grid.Column="1" SelectionChanged="Filter_SelectionChanged">
-                    <SelectorBarItem Text="All" Tag="all" IsSelected="True" />
-                    <SelectorBarItem Text="Running" Tag="running" />
-                    <SelectorBarItem Text="Stopped" Tag="stopped" />
+                    <SelectorBarItem x:Uid="FilterAll" Tag="all" IsSelected="True" />
+                    <SelectorBarItem x:Uid="FilterRunning" Tag="running" />
+                    <SelectorBarItem x:Uid="FilterStopped" Tag="stopped" />
                 </SelectorBar>
             </Grid>
 

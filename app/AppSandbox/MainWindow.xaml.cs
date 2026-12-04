@@ -1,10 +1,8 @@
-using System.Runtime.InteropServices;
-using Microsoft.UI.Composition.SystemBackdrops;
+using AdaptiveNav = G2806.Common.Controls.AdaptiveNav;
+using AdaptiveNavOptions = G2806.Common.Controls.AdaptiveNavOptions;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
-using WinRT.Interop;
 
 namespace AppSandbox;
 
@@ -18,50 +16,50 @@ public sealed partial class MainWindow : Window
 {
     public static new MainWindow? Current { get; private set; }
 
-    private const uint WM_GETMINMAXINFO = 0x0024;
-
     private readonly nint _hwnd;
-    private readonly Desktop.SubclassProc _subclass;
     private readonly TrayIcon _tray;
+    private readonly TrayMenuHost _trayMenu;
     private readonly DispatcherTimer _noticeTimer = new() { Interval = TimeSpan.FromSeconds(7) };
-    private TrayMenuWindow? _trayMenu;
     private bool _allowClose, _selectingWithoutNavigation;
-    private long _trayClicksIgnoredUntil;
+    private readonly AdaptiveNav _pane;
 
     private static AppState S => AppState.Current;
 
     public nint Handle => _hwnd;
 
-    /// <summary>The theme picked in Settings, for windows and dialogs that are not inside this one.</summary>
-    public ElementTheme Theme => UiSettings.Current.Theme switch
-    {
-        "Dark" => ElementTheme.Dark,
-        "Light" => ElementTheme.Light,
-        _ => ElementTheme.Default,
-    };
-
     public MainWindow()
     {
         InitializeComponent();
+        _pane = AdaptiveNav.Attach(NavView, AppTitleBar, new AdaptiveNavOptions { StartCollapsed = true });
         Current = this;
-        Title = "App Sandbox";
-        _hwnd = WindowNative.GetWindowHandle(this);
 
-        SizeToWorkArea();
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppSandbox.ico"));
-        ExtendsContentIntoTitleBar = true;
+        // Centered, clamped to the work area; the family's minimum (below it the pages have nowhere to go).
+        WindowSetup.Apply(this, new MainWindowOptions
+        {
+            Title = "App Sandbox",
+            IconPath = @"Assets\AppSandbox.ico",
+            Width = 1180,
+            Height = 840,
+            MinWidth = 760,
+            MinHeight = 520,
+        });
         SetTitleBar(AppTitleBar);
+        _hwnd = this.GetHwnd();
 
-        _subclass = WndProc;
-        Desktop.SetWindowSubclass(_hwnd, _subclass, 1, 0);
+        // The family convention: one click opens the menu, a double click the window. This process is
+        // elevated and Explorer is not: its "the taskbar is back" broadcast has to be let through, or the
+        // icon is lost when Explorer restarts.
+        _tray = new TrayIcon(this, @"Assets\AppSandbox.ico", "App Sandbox") { AllowFromLowerIntegrity = true };
+        _trayMenu = new TrayMenuHost(_tray, cursor =>
+        {
+            var menu = new TrayMenuWindow();
+            menu.ShowNear(cursor);
+            return menu;
+        });
+        _tray.OpenRequested += () => ShowPage(CurrentPageTag(), navigate: false);
 
-        // This process is elevated and Explorer is not: its "the taskbar is
-        // back" broadcast has to be let through, or the icon is lost when
-        // Explorer restarts.
-        Desktop.AllowFromLowerIntegrity(_hwnd, TrayIcon.TaskbarCreated);
-        _tray = new TrayIcon(_hwnd);
-
-        ApplyAppearance();
+        ThemeService.Instance.Initialize(this,
+            AppearanceValues.ParseTheme(UiSettings.Current.Theme), AppearanceValues.ParseBackdrop(UiSettings.Current.Backdrop));
 
         _noticeTimer.Tick += (_, _) =>
         {
@@ -96,7 +94,7 @@ public sealed partial class MainWindow : Window
         }
         else
         {
-            ShowNotice(new("error", "", "The App Sandbox engine could not start. Reinstall the app; details are in %LOCALAPPDATA%\\AppSandbox\\shell.log."));
+            ShowNotice(new("error", "", Loc.Get("Notice_EngineFailed")));
             UiSettings.Log("asb_host_start failed");
         }
 
@@ -111,13 +109,19 @@ public sealed partial class MainWindow : Window
                 await Task.Delay(600);
                 if (page.StartsWith("vm:", StringComparison.Ordinal)) ContentFrame.Navigate(typeof(VmPage), page[3..]);
                 else if (page == "create") _ = CreateVmDialog.ShowAsync();
-                else if (page == "tray") ShowTrayMenu();
+                else if (page == "tray") { GetCursorPos(out var cursor); new TrayMenuWindow().ShowNear(cursor); }
                 else if (page.StartsWith("edit:", StringComparison.Ordinal)) _ = EditVmDialog.ShowAsync(page[5..]);
                 else ShowPage(page);
             });
         }
 #endif
     }
+
+#if DEBUG
+    // ASB_UI_PAGE=tray opens the menu without a click on the icon; TrayMenuHost has no public open.
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out global::Windows.Graphics.PointInt32 point);
+#endif
 
     // ---------------------------------------------------------------- Navigation
 
@@ -166,10 +170,7 @@ public sealed partial class MainWindow : Window
     /// <summary>Brings the window back from the tray or from behind other windows, on the page asked for.</summary>
     public void ShowPage(string page, bool navigate = true)
     {
-        AppWindow.Show();
-        if (AppWindow.Presenter is OverlappedPresenter presenter && presenter.State == OverlappedPresenterState.Minimized) presenter.Restore();
-        Activate();
-        Desktop.SetForegroundWindow(_hwnd);
+        this.BringToFront();
         if (!navigate) return;
 
         _selectingWithoutNavigation = true;
@@ -189,21 +190,19 @@ public sealed partial class MainWindow : Window
         });
     }
 
-    private void TitleBar_PaneToggleRequested(TitleBar sender, object args) => NavView.IsPaneOpen = !NavView.IsPaneOpen;
-
     // ---------------------------------------------------------------- State
 
     private void OnStateChanged()
     {
         int running = S.Vms.Count(vm => vm.Running);
         RunningBadge.Visibility = running > 0 ? Visibility.Visible : Visibility.Collapsed;
-        RunningText.Text = running == 1 ? "1 VM running" : running + " VMs running";
+        RunningText.Text = RunningLabel(running);
 
         VmCountBadge.Visibility = S.Vms.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         VmCountBadge.Value = S.Vms.Count;
 
         var host = S.Host;
-        HostCpuText.Text = host.HostCores > 0 ? $"{host.VmCores} / {host.HostCores} cores" : "–";
+        HostCpuText.Text = host.HostCores > 0 ? Loc.GetFormat("Host_CoresInUse", host.VmCores, host.HostCores) : "–";
         HostCpuBar.Value = host.HostCores > 0 ? Math.Min(1.0, (double)host.VmCores / host.HostCores) : 0;
         HostRamText.Text = host.HostRamMb > 0 ? $"{VmInfo.RamLabel(host.VmRamMb)} / {VmInfo.RamLabel(host.HostRamMb)}" : "–";
         HostRamBar.Value = host.HostRamMb > 0 ? Math.Min(1.0, (double)host.VmRamMb / host.HostRamMb) : 0;
@@ -211,18 +210,22 @@ public sealed partial class MainWindow : Window
         HostGpuText.Text = host.Gpus.Count == 0 ? "–" : host.Gpus[0].Name + (host.Gpus.Count > 1 ? " +" + (host.Gpus.Count - 1) : "");
         ToolTipService.SetToolTip(HostGpuText, host.Gpus.Count > 0 ? string.Join("\n", host.Gpus.Select(gpu => gpu.Name)) : null);
 
-        _tray.Update(running == 0 ? "" : running == 1 ? "1 VM running" : running + " VMs running");
+        _tray.Tooltip = running == 0 ? "App Sandbox" : "App Sandbox · " + RunningLabel(running);
     }
+
+    /// <summary>"1 VM running", "3 VMs running".</summary>
+    public static string RunningLabel(int running)
+        => running == 1 ? Loc.Get("Running_One") : Loc.GetFormat("Running_Many", running);
 
     private void OnExitChanged()
     {
         ExitBar.IsOpen = S.Exiting;
         if (!S.Exiting) return;
 
-        ExitBar.Title = "Exiting";
-        ExitBar.Message = S.ExitRemaining > 0
-            ? $"Shutting down {S.ExitRemaining} VM{(S.ExitRemaining == 1 ? "" : "s")}; App Sandbox exits when {(S.ExitRemaining == 1 ? "it has" : "they have")} stopped."
-            : "The VMs have stopped. App Sandbox is exiting…";
+        ExitBar.Title = Loc.Get("Exit_Title");
+        ExitBar.Message = S.ExitRemaining == 1 ? Loc.Get("Exit_RemainingOne")
+            : S.ExitRemaining > 1 ? Loc.GetFormat("Exit_RemainingMany", S.ExitRemaining)
+            : Loc.Get("Exit_Done");
 
         // When Windows itself is signing out or restarting there is nothing to cancel.
         ExitCancelButton.Visibility = S.ExitForSession ? Visibility.Collapsed : Visibility.Visible;
@@ -258,99 +261,6 @@ public sealed partial class MainWindow : Window
         if (!AppWindow.IsVisible) _tray.ShowBalloon("App Sandbox", notice.Message, notice.Kind is "error" or "warning");
     }
 
-    // ---------------------------------------------------------------- Appearance
-
-    public void ApplyAppearance()
-    {
-        var settings = UiSettings.Current;
-        var theme = Theme;
-
-        Root.RequestedTheme = theme;
-        SystemBackdrop = settings.Backdrop switch
-        {
-            "Mica" => new MicaBackdrop { Kind = MicaKind.Base },
-            "MicaAlt" => new MicaBackdrop { Kind = MicaKind.BaseAlt },
-            "Acrylic" => new DesktopAcrylicBackdrop(),
-            _ => null,
-        };
-        Root.Background = settings.Backdrop == "None" ? Forms.Brush("ApplicationPageBackgroundThemeBrush") : null;
-
-        // The caption buttons are drawn by Windows and do not follow the
-        // app theme on their own.
-        AppWindow.TitleBar.PreferredTheme = theme switch
-        {
-            ElementTheme.Dark => TitleBarTheme.Dark,
-            ElementTheme.Light => TitleBarTheme.Light,
-            _ => TitleBarTheme.UseDefaultAppMode,
-        };
-    }
-
-    private void SizeToWorkArea()
-    {
-        var work = DisplayArea.Primary.WorkArea;
-        double scale = FloatingWindow.Scale(this);
-        int width = Math.Min(work.Width - 40, (int)(1180 * scale));
-        int height = Math.Min(work.Height - 40, (int)(840 * scale));
-        AppWindow.MoveAndResize(new global::Windows.Graphics.RectInt32(
-            work.X + (work.Width - width) / 2, work.Y + (work.Height - height) / 2, width, height));
-    }
-
-    // ---------------------------------------------------------------- Tray
-
-    private nint WndProc(nint window, uint message, nuint wp, nint lp, nuint id, nuint data)
-    {
-        if (message == WM_GETMINMAXINFO)
-        {
-            // The family's minimum: below it the pages have nowhere to go.
-            double scale = Math.Max(1, Desktop.GetDpiForWindow(window) / 96.0);
-            var info = Marshal.PtrToStructure<Desktop.MinMaxInfo>(lp);
-            info.MinTrackSize.X = (int)(760 * scale);
-            info.MinTrackSize.Y = (int)(520 * scale);
-            Marshal.StructureToPtr(info, lp, false);
-            return 0;
-        }
-
-        if (message == TrayIcon.TaskbarCreated) _tray.Add();
-        else if (message == TrayIcon.CallbackMessage)
-        {
-            // The family convention: one click opens the menu, a double click the
-            // window. A double click ends with a second button-up, which must not
-            // bring the menu back over the window that just opened.
-            uint mouse = (uint)(lp.ToInt64() & 0xffff);
-            bool endOfDoubleClick = mouse == 0x0202 && Environment.TickCount64 < _trayClicksIgnoredUntil;
-            if (mouse == 0x0203)
-            {
-                _trayClicksIgnoredUntil = Environment.TickCount64 + Desktop.GetDoubleClickTime();
-                DispatcherQueue.TryEnqueue(() =>
-                {
-                    _trayMenu?.Close();
-                    ShowPage(CurrentPageTag(), navigate: false);
-                });
-            }
-            else if (mouse is 0x0202 or 0x0205 or 0x007B && !endOfDoubleClick)
-            {
-                DispatcherQueue.TryEnqueue(ShowTrayMenu);
-            }
-        }
-
-        return Desktop.DefSubclassProc(window, message, wp, lp);
-    }
-
-    private void ShowTrayMenu()
-    {
-        _trayMenu?.Close();
-
-        var menu = new TrayMenuWindow();
-        _trayMenu = menu;
-        menu.Closed += (_, _) =>
-        {
-            if (ReferenceEquals(_trayMenu, menu)) _trayMenu = null;
-        };
-
-        Desktop.GetCursorPos(out var cursor);
-        menu.ShowNear(cursor.X, cursor.Y);
-    }
-
     // ---------------------------------------------------------------- Closing
 
     /// <summary>
@@ -376,7 +286,7 @@ public sealed partial class MainWindow : Window
 
     private void HideToTray()
     {
-        _trayMenu?.Close();
+        _trayMenu.Close();
         AppWindow.Hide();
     }
 
@@ -390,9 +300,8 @@ public sealed partial class MainWindow : Window
     private void OnClosed(object sender, WindowEventArgs args)
     {
         _noticeTimer.Stop();
+        _trayMenu.Dispose();
         _tray.Dispose();
-        _trayMenu?.Close();
-        Desktop.RemoveWindowSubclass(_hwnd, _subclass, 1);
         Application.Current.Exit();
     }
 }

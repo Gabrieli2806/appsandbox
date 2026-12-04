@@ -32,7 +32,11 @@ public static class Program
 
     private static int Run()
     {
-        // Before anything else: the single-instance lock, the command line
+        // The shell's own data folder and log (%LOCALAPPDATA%\AppSandbox\shell.log). Here and not in the App
+        // constructor: the host and the headless path log before any App exists, and a second call throws.
+        AppInfo.Initialize("App Sandbox", folderName: "AppSandbox", logFile: "shell.log");
+
+        // Then: the single-instance lock, the command line
         // (--headless, --vm "name") and the data folder's access list.
         switch (Demo ? HostBridge.BeginResult.Run : HostBridge.Begin())
         {

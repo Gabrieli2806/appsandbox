@@ -132,7 +132,7 @@ Two steps: the native part, then the app around it.
    The host (`appsandbox_host.dll`, `appsandbox_core.dll`, `iso-patch.exe`), `resources\`
    (guest helpers) and `drivers\` (test-signed guest drivers) land in `bin\Release\`.
 
-2. App: the .NET 10 SDK. Either build the WinUI project (never the solution), which takes the
+2. App: the .NET 11 SDK. Either build the WinUI project (never the solution), which takes the
    native files from `bin\Release` and makes an unsigned MSIX under
    `app\AppSandbox\AppPackages`:
 

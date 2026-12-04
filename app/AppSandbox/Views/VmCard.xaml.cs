@@ -23,7 +23,7 @@ public sealed partial class VmCard : UserControl
         var state = AppState.Current;
 
         NameText.Text = vm.Name;
-        SubText.Text = vm.OsType + " · " + vm.GpuLabel;
+        SubText.Text = vm.OsLabel + " · " + vm.GpuLabel;
 
         var image = VmIcons.Get(vm);
         IconImage.Source = image;
@@ -38,8 +38,8 @@ public sealed partial class VmCard : UserControl
                  {
                      vm.CpuCores + " vCPU",
                      VmInfo.RamLabel(vm.RamMb),
-                     vm.HddGb + " GB disk",
-                     VmInfo.NetworkName(vm.NetworkMode) + (vm.NetworkMode == 0 ? "" : " network"),
+                     Loc.GetFormat("Chip_Disk", vm.HddGb),
+                     vm.NetworkMode == 0 ? VmInfo.NetworkName(0) : Loc.GetFormat("Chip_Network", VmInfo.NetworkName(vm.NetworkMode)),
                  })
         {
             Chips.Children.Add(new Border
@@ -65,7 +65,7 @@ public sealed partial class VmCard : UserControl
         if (vm.HasSnapshots)
         {
             var choice = state.DiskChoices.TryGetValue(vm.Id, out var picked) ? picked : DiskChoice.Current;
-            DiskText.Text = "Disk: " + choice.Path(vm);
+            DiskText.Text = Loc.GetFormat("Card_Disk", choice.Path(vm));
             DiskText.Visibility = Visibility.Visible;
         }
         else

@@ -27,7 +27,7 @@ location there is given too.
 ## .NET runtime (in the package, not in the repository)
 
 The app (`app/AppSandbox`, `AppSandbox.exe`) is self-contained: the build
-copies the .NET 10 runtime for Windows x64 (NuGet package
+copies the .NET 11 runtime for Windows x64 (NuGet package
 `Microsoft.NETCore.App.Runtime.win-x64`) into the package, beside
 `AppSandbox.exe` (`coreclr.dll`, `System.*.dll`, …).
 
@@ -63,13 +63,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Windows App SDK and WinUI 3 (in the package, not in the repository)
+## Windows App SDK and WinUI 3 (not in the package, not in the repository)
 
-The app's UI is WinUI 3. The Windows App SDK is self-contained too: the build
-copies its runtime (NuGet package `Microsoft.WindowsAppSDK` 1.8 and the
-packages it depends on) into the package, beside `AppSandbox.exe`
-(`Microsoft.WindowsAppRuntime.dll`, `Microsoft.UI.Xaml.dll`,
-`Microsoft.WinUI.dll`, …).
+The app's UI is WinUI 3. The Windows App SDK is not copied into the package:
+the manifest depends on the `Microsoft.WindowsAppRuntime.1.8` framework
+package (NuGet package `Microsoft.WindowsAppSDK` 1.8 at build time), which the
+Microsoft Store or the Windows App SDK runtime installer puts on the PC once
+for every app that uses it.
 
 - **License:** the redistributable runtime is under the Microsoft Software
   License Terms — Microsoft Windows App SDK (`license.txt` in the NuGet

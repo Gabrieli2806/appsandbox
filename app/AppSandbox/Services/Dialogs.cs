@@ -11,30 +11,17 @@ public static class Dialogs
 {
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
-    private static XamlRoot? Root => MainWindow.Current?.Content?.XamlRoot;
-
     /// <summary>Shows a dialog when no other is open, in the app's theme.</summary>
     public static async Task<ContentDialogResult> ShowAsync(ContentDialog dialog)
     {
+        // The queue stays the app's: the library's ShowAsync answers None when a dialog is already open, and
+        // host alerts arrive while a question is open. Inside it the library applies the app theme and, for
+        // a window started in the tray (a VM shortcut), waits for its XamlRoot instead of dropping what the
+        // host has to say.
         await Gate.WaitAsync();
         try
         {
-            // Started in the tray (a VM shortcut), the window's content has no
-            // XamlRoot until it has been shown once: wait for it instead of
-            // dropping what the host has to say.
-            if (MainWindow.Current?.Content is FrameworkElement { XamlRoot: null } content)
-            {
-                var loaded = new TaskCompletionSource();
-                void OnLoaded(object sender, RoutedEventArgs e) => loaded.TrySetResult();
-                content.Loaded += OnLoaded;
-                try { await loaded.Task; }
-                finally { content.Loaded -= OnLoaded; }
-            }
-
-            if (Root is not { } root) return ContentDialogResult.None;
-            dialog.XamlRoot = root;
-            dialog.RequestedTheme = MainWindow.Current!.Theme;
-            return await dialog.ShowAsync();
+            return await G2806.Common.Controls.Dialogs.ShowAsync(dialog);
         }
         catch (Exception ex)
         {
@@ -50,14 +37,14 @@ public static class Dialogs
     private static TextBlock Body(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
 
     public static Task Alert(string title, string message)
-        => ShowAsync(new ContentDialog { Title = title, Content = Body(message), CloseButtonText = "OK", DefaultButton = ContentDialogButton.Close });
+        => ShowAsync(new ContentDialog { Title = title, Content = Body(message), CloseButtonText = Loc.Get("Common_OK"), DefaultButton = ContentDialogButton.Close });
 
     /// <summary>An alert from the host: its own title, or one that fits its kind.</summary>
     public static Task Alert(HostNotice notice)
         => Alert(notice.Title.Length > 0 ? notice.Title : notice.Kind switch
         {
-            "error" => "Something went wrong",
-            "warning" => "Check this first",
+            "error" => Loc.Get("Alert_Error"),
+            "warning" => Loc.Get("Alert_Warning"),
             _ => "App Sandbox",
         }, notice.Message);
 
@@ -68,7 +55,7 @@ public static class Dialogs
             Title = title,
             Content = Body(message),
             PrimaryButtonText = confirm,
-            CloseButtonText = "Cancel",
+            CloseButtonText = Loc.Get("Common_Cancel"),
             DefaultButton = destructive ? ContentDialogButton.Close : ContentDialogButton.Primary,
         };
         return await ShowAsync(dialog) == ContentDialogResult.Primary;
@@ -77,7 +64,7 @@ public static class Dialogs
     /// <summary>A question with "Don't show this again"; the second value is whether it was ticked.</summary>
     public static async Task<(bool Confirmed, bool DontAskAgain)> ConfirmWithOptOut(string title, string message, string confirm)
     {
-        var check = new CheckBox { Content = "Don't show this again" };
+        var check = new CheckBox { Content = Loc.Get("Dialog_DontShowAgain") };
         var panel = new StackPanel { Spacing = 12 };
         panel.Children.Add(Body(message));
         panel.Children.Add(check);
@@ -86,7 +73,7 @@ public static class Dialogs
             Title = title,
             Content = panel,
             PrimaryButtonText = confirm,
-            CloseButtonText = "Cancel",
+            CloseButtonText = Loc.Get("Common_Cancel"),
             DefaultButton = ContentDialogButton.Close,
         };
         bool confirmed = await ShowAsync(dialog) == ContentDialogResult.Primary;
@@ -106,7 +93,7 @@ public static class Dialogs
             Title = title,
             Content = panel,
             PrimaryButtonText = confirm,
-            CloseButtonText = "Cancel",
+            CloseButtonText = Loc.Get("Common_Cancel"),
             DefaultButton = ContentDialogButton.Primary,
         };
 
@@ -135,8 +122,8 @@ public static class Dialogs
                     FontSize = 12,
                 },
             },
-            PrimaryButtonText = "Open on GitHub",
-            CloseButtonText = "Close",
+            PrimaryButtonText = Loc.Get("Document_OpenGitHub"),
+            CloseButtonText = Loc.Get("Common_Close"),
             DefaultButton = ContentDialogButton.Close,
         };
         dialog.Resources["ContentDialogMaxWidth"] = 760.0;

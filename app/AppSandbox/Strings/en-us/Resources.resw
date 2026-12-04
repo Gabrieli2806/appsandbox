@@ -1,0 +1,407 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="AppTitleBar.Title" xml:space="preserve"><value>App Sandbox</value></data>
+  <data name="NavLibrary.Content" xml:space="preserve"><value>Virtual machines</value></data>
+  <data name="NavActivity.Content" xml:space="preserve"><value>Activity</value></data>
+  <data name="HostCardTitle.Text" xml:space="preserve"><value>In use by running VMs</value></data>
+  <data name="HostCpuLabel.Text" xml:space="preserve"><value>Processors</value></data>
+  <data name="HostRamLabel.Text" xml:space="preserve"><value>Memory</value></data>
+  <data name="HostDiskLabel.Text" xml:space="preserve"><value>Free disk</value></data>
+  <data name="HostGpuLabel.Text" xml:space="preserve"><value>GPU</value></data>
+  <data name="ExitCancelButton.Content" xml:space="preserve"><value>Don't exit</value></data>
+  <data name="Notice_EngineFailed" xml:space="preserve"><value>The App Sandbox engine could not start. Reinstall the app; details are in %LOCALAPPDATA%\AppSandbox\shell.log.</value></data>
+  <data name="Running_One" xml:space="preserve"><value>1 VM running</value></data>
+  <data name="Running_Many" xml:space="preserve"><value>{0} VMs running</value></data>
+  <data name="Host_CoresInUse" xml:space="preserve"><value>{0} / {1} cores</value></data>
+  <data name="Exit_Title" xml:space="preserve"><value>Exiting</value></data>
+  <data name="Exit_RemainingOne" xml:space="preserve"><value>Shutting down 1 VM; App Sandbox exits when it has stopped.</value></data>
+  <data name="Exit_RemainingMany" xml:space="preserve"><value>Shutting down {0} VMs; App Sandbox exits when they have stopped.</value></data>
+  <data name="Exit_Done" xml:space="preserve"><value>The VMs have stopped. App Sandbox is exiting…</value></data>
+  <data name="Common_OK" xml:space="preserve"><value>OK</value></data>
+  <data name="Common_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Common_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Common_Delete" xml:space="preserve"><value>Delete</value></data>
+  <data name="Common_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Common_Create" xml:space="preserve"><value>Create</value></data>
+  <data name="Common_Browse" xml:space="preserve"><value>Browse…</value></data>
+  <data name="Common_Starting" xml:space="preserve"><value>Starting…</value></data>
+  <data name="Alert_Error" xml:space="preserve"><value>Something went wrong</value></data>
+  <data name="Alert_Warning" xml:space="preserve"><value>Check this first</value></data>
+  <data name="Dialog_DontShowAgain" xml:space="preserve"><value>Don't show this again</value></data>
+  <data name="Document_OpenGitHub" xml:space="preserve"><value>Open on GitHub</value></data>
+  <data name="Status_Deleting" xml:space="preserve"><value>Deleting</value></data>
+  <data name="Status_Stopping" xml:space="preserve"><value>Stopping</value></data>
+  <data name="Status_ShuttingDown" xml:space="preserve"><value>Shutting down</value></data>
+  <data name="Status_Exporting" xml:space="preserve"><value>Exporting {0}%</value></data>
+  <data name="Status_Importing" xml:space="preserve"><value>Importing {0}%</value></data>
+  <data name="Status_UpdatingComponents" xml:space="preserve"><value>Updating components</value></data>
+  <data name="Status_Starting" xml:space="preserve"><value>Starting</value></data>
+  <data name="Status_Staging" xml:space="preserve"><value>Staging files</value></data>
+  <data name="Status_BuildingDisk" xml:space="preserve"><value>Building disk {0}%</value></data>
+  <data name="Status_BuildingTemplate" xml:space="preserve"><value>Building template</value></data>
+  <data name="Status_InstallingWindows" xml:space="preserve"><value>Installing Windows</value></data>
+  <data name="Status_Running" xml:space="preserve"><value>Running</value></data>
+  <data name="Status_Template" xml:space="preserve"><value>Template</value></data>
+  <data name="Status_Stopped" xml:space="preserve"><value>Stopped</value></data>
+  <data name="Gpu_Default" xml:space="preserve"><value>Default GPU</value></data>
+  <data name="Gpu_NoGpu" xml:space="preserve"><value>No GPU</value></data>
+  <data name="Gpu_None" xml:space="preserve"><value>None</value></data>
+  <data name="Os_Other" xml:space="preserve"><value>Other</value></data>
+  <data name="Network_Nat" xml:space="preserve"><value>NAT</value></data>
+  <data name="Network_External" xml:space="preserve"><value>External</value></data>
+  <data name="Network_Internal" xml:space="preserve"><value>Internal</value></data>
+  <data name="Network_None" xml:space="preserve"><value>None</value></data>
+  <data name="Network_ExternalAdapter" xml:space="preserve"><value>External · {0}</value></data>
+  <data name="Ssh_Installing" xml:space="preserve"><value>Installing OpenSSH in the guest...</value></data>
+  <data name="Ssh_OpenWithKey" xml:space="preserve"><value>Open an SSH terminal (localhost:{0}, key deployed)</value></data>
+  <data name="Ssh_Open" xml:space="preserve"><value>Open an SSH terminal (localhost:{0})</value></data>
+  <data name="Ssh_Failed" xml:space="preserve"><value>SSH install failed</value></data>
+  <data name="Ssh_Waiting" xml:space="preserve"><value>SSH: waiting for the in-VM agent</value></data>
+  <data name="Disk_Base" xml:space="preserve"><value>Base</value></data>
+  <data name="Disk_BranchNumber" xml:space="preserve"><value>branch {0}</value></data>
+  <data name="Disk_NewBranchSuffix" xml:space="preserve"><value>[new branch]</value></data>
+  <data name="Action_Connect" xml:space="preserve"><value>Connect</value></data>
+  <data name="Action_ConnectHint" xml:space="preserve"><value>Open the VM's window</value></data>
+  <data name="Action_Start" xml:space="preserve"><value>Start</value></data>
+  <data name="Action_StartExitingHint" xml:space="preserve"><value>App Sandbox is shutting its VMs down to exit</value></data>
+  <data name="Action_ShutDown" xml:space="preserve"><value>Shut down</value></data>
+  <data name="Action_ForceStop" xml:space="preserve"><value>Force stop…</value></data>
+  <data name="Branch_NewTitle" xml:space="preserve"><value>New branch</value></data>
+  <data name="Branch_NewMessage" xml:space="preserve"><value>A new branch will be created from {0}. Branches are independent working copies — changes in one branch don’t affect others or modify the base snapshot.</value></data>
+  <data name="Branch_TheSnapshot" xml:space="preserve"><value>the snapshot</value></data>
+  <data name="Branch_NameLabel" xml:space="preserve"><value>Branch name</value></data>
+  <data name="Branch_Boot" xml:space="preserve"><value>Boot</value></data>
+  <data name="SnapshotsChanged_Title" xml:space="preserve"><value>Snapshots changed</value></data>
+  <data name="SnapshotsChanged_Message" xml:space="preserve"><value>Select the disk again before starting the VM.</value></data>
+  <data name="TemplateCancel_Title" xml:space="preserve"><value>Cancel the template build?</value></data>
+  <data name="TemplateCancel_Message" xml:space="preserve"><value>Stopping a template build deletes the incomplete template "{0}".</value></data>
+  <data name="TemplateCancel_Confirm" xml:space="preserve"><value>Stop and delete</value></data>
+  <data name="ForceStop_Title" xml:space="preserve"><value>Force stop?</value></data>
+  <data name="ForceStop_Message" xml:space="preserve"><value>Force stop turns "{0}" off at once, like pulling the plug. Unsaved work in it is lost and its disk can be damaged. Use Shut down when you can.</value></data>
+  <data name="ForceStop_Confirm" xml:space="preserve"><value>Force stop</value></data>
+  <data name="DeleteVm_Title" xml:space="preserve"><value>Delete VM?</value></data>
+  <data name="DeleteVm_Message" xml:space="preserve"><value>Delete "{0}" with its disk and snapshots? This cannot be undone.</value></data>
+  <data name="DeleteVm_RunningNote" xml:space="preserve"><value>The VM is running; it is turned off first.</value></data>
+  <data name="UpdateTools_Title" xml:space="preserve"><value>Update guest components</value></data>
+  <data name="UpdateTools_Message" xml:space="preserve"><value>App Sandbox will open the disk of "{0}" and copy in this version's agent, helpers and display driver. The display driver installs during the next start.
+
+Tip: take a snapshot first if you want a way back.</value></data>
+  <data name="UpdateTools_Confirm" xml:space="preserve"><value>Update</value></data>
+  <data name="Menu_OpenSettings" xml:space="preserve"><value>Open settings</value></data>
+  <data name="Menu_Snapshots" xml:space="preserve"><value>Snapshots…</value></data>
+  <data name="Menu_Export" xml:space="preserve"><value>Export…</value></data>
+  <data name="Menu_RemoveIso" xml:space="preserve"><value>Remove installer ISO</value></data>
+  <data name="Menu_ChangeIcon" xml:space="preserve"><value>Change icon…</value></data>
+  <data name="Menu_DefaultIcon" xml:space="preserve"><value>Use default icon</value></data>
+  <data name="Menu_DesktopShortcut" xml:space="preserve"><value>Create desktop shortcut</value></data>
+  <data name="Menu_StartMenu" xml:space="preserve"><value>Add to Start menu</value></data>
+  <data name="Menu_OpenFolder" xml:space="preserve"><value>Open VM folder</value></data>
+  <data name="Menu_CopyFolderPath" xml:space="preserve"><value>Copy VM folder path</value></data>
+  <data name="Menu_OpenSsh" xml:space="preserve"><value>Open SSH terminal</value></data>
+  <data name="Menu_DeleteVm" xml:space="preserve"><value>Delete VM…</value></data>
+  <data name="ActivityTitle.Text" xml:space="preserve"><value>Activity</value></data>
+  <data name="ActivityCopy.Text" xml:space="preserve"><value>Copy</value></data>
+  <data name="ActivityClear.Text" xml:space="preserve"><value>Clear</value></data>
+  <data name="ActivityShowFile.Text" xml:space="preserve"><value>Show log file</value></data>
+  <data name="ActivityShowFileButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>The full log on disk: appsandbox.log</value></data>
+  <data name="Activity_Empty" xml:space="preserve"><value>Nothing yet</value></data>
+  <data name="Activity_OneLine" xml:space="preserve"><value>1 line</value></data>
+  <data name="Activity_Lines" xml:space="preserve"><value>{0} lines</value></data>
+  <data name="Activity_Copied" xml:space="preserve"><value>Activity copied ({0} lines).</value></data>
+  <data name="LibraryTitle.Text" xml:space="preserve"><value>Virtual machines</value></data>
+  <data name="LibraryImportButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Import an exported VM (vm.json) or a .vhdx disk</value></data>
+  <data name="LibraryImport.Text" xml:space="preserve"><value>Import</value></data>
+  <data name="LibraryNewVm.Text" xml:space="preserve"><value>New VM</value></data>
+  <data name="LibrarySearch.PlaceholderText" xml:space="preserve"><value>Search VMs</value></data>
+  <data name="FilterAll.Text" xml:space="preserve"><value>All</value></data>
+  <data name="FilterRunning.Text" xml:space="preserve"><value>Running</value></data>
+  <data name="FilterStopped.Text" xml:space="preserve"><value>Stopped</value></data>
+  <data name="Library_NoVms" xml:space="preserve"><value>No virtual machines yet</value></data>
+  <data name="Library_Summary" xml:space="preserve"><value>{0} running · {1} stopped</value></data>
+  <data name="Library_NeedsPlatform" xml:space="preserve"><value>Virtual Machine Platform must be on first</value></data>
+  <data name="Prereq_Off" xml:space="preserve"><value>Virtual Machine Platform is off</value></data>
+  <data name="Prereq_MissingTitle" xml:space="preserve"><value>Turn on Virtual Machine Platform</value></data>
+  <data name="Prereq_MissingText" xml:space="preserve"><value>App Sandbox runs its VMs on this Windows feature. Turning it on takes a minute and may need a restart.</value></data>
+  <data name="Prereq_TurnOn" xml:space="preserve"><value>Turn on</value></data>
+  <data name="Prereq_EnablingTitle" xml:space="preserve"><value>Turning on Virtual Machine Platform…</value></data>
+  <data name="Prereq_EnablingText" xml:space="preserve"><value>Windows is adding the feature.</value></data>
+  <data name="Prereq_RebootTitle" xml:space="preserve"><value>Restart Windows to finish setup</value></data>
+  <data name="Prereq_RebootText" xml:space="preserve"><value>Virtual Machine Platform is installed and starts working after a restart. Save your work in other apps first.</value></data>
+  <data name="Prereq_RestartButton" xml:space="preserve"><value>Restart now…</value></data>
+  <data name="Prereq_FailedTitle" xml:space="preserve"><value>Virtual Machine Platform could not be turned on</value></data>
+  <data name="Prereq_FailedText" xml:space="preserve"><value>Turn it on yourself: open "Turn Windows features on or off", tick Virtual Machine Platform, restart Windows, then open App Sandbox again. Details are in Activity.</value></data>
+  <data name="Prereq_TryAgain" xml:space="preserve"><value>Try again</value></data>
+  <data name="Empty_StartingTitle" xml:space="preserve"><value>Starting App Sandbox…</value></data>
+  <data name="Empty_StartingText" xml:space="preserve"><value>Checking Windows features and your GPUs, and finding your virtual machines.</value></data>
+  <data name="Empty_FirstTitle" xml:space="preserve"><value>Create your first virtual machine</value></data>
+  <data name="Empty_FirstText" xml:space="preserve"><value>Windows 11, set up automatically from an installer image, or any other system you install yourself from its ISO.</value></data>
+  <data name="Empty_NewVm" xml:space="preserve"><value>New VM</value></data>
+  <data name="Empty_NoMatch" xml:space="preserve"><value>No VMs match "{0}"</value></data>
+  <data name="Empty_NoneHere" xml:space="preserve"><value>No VMs here</value></data>
+  <data name="Empty_ShowAll" xml:space="preserve"><value>Show all VMs</value></data>
+  <data name="Restart_Title" xml:space="preserve"><value>Restart Windows now?</value></data>
+  <data name="Restart_Message" xml:space="preserve"><value>Windows closes every app and restarts. Save your work first.</value></data>
+  <data name="Restart_Confirm" xml:space="preserve"><value>Restart now</value></data>
+  <data name="TrayOpen.Text" xml:space="preserve"><value>Open App Sandbox</value></data>
+  <data name="TraySettings.Text" xml:space="preserve"><value>Settings</value></data>
+  <data name="TrayQuit.Text" xml:space="preserve"><value>Quit App Sandbox</value></data>
+  <data name="Tray_WindowTitle" xml:space="preserve"><value>App Sandbox menu</value></data>
+  <data name="Tray_ExitingDetail" xml:space="preserve"><value>Waiting for the VMs to shut down</value></data>
+  <data name="Tray_NotReady" xml:space="preserve"><value>Not ready</value></data>
+  <data name="Tray_FindingVms" xml:space="preserve"><value>Finding your virtual machines</value></data>
+  <data name="Tray_NoVmRunning" xml:space="preserve"><value>No VM running</value></data>
+  <data name="Tray_BusyOne" xml:space="preserve"><value>1 more is being built, started or copied</value></data>
+  <data name="Tray_BusyMany" xml:space="preserve"><value>{0} more are being built, started or copied</value></data>
+  <data name="Tray_VmCountOne" xml:space="preserve"><value>1 virtual machine</value></data>
+  <data name="Tray_VmCountMany" xml:space="preserve"><value>{0} virtual machines</value></data>
+  <data name="CardSshButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Open an SSH terminal</value></data>
+  <data name="CardEditButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Edit hardware</value></data>
+  <data name="CardEditButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Edit hardware (VM must be stopped)</value></data>
+  <data name="MoreActionsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>More actions</value></data>
+  <data name="MoreActionsButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>More actions</value></data>
+  <data name="Chip_Disk" xml:space="preserve"><value>{0} GB disk</value></data>
+  <data name="Chip_Network" xml:space="preserve"><value>{0} network</value></data>
+  <data name="Card_Disk" xml:space="preserve"><value>Disk: {0}</value></data>
+  <data name="VmBackButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Back to virtual machines</value></data>
+  <data name="VmBackButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Back to virtual machines</value></data>
+  <data name="VmShutDownButton.Content" xml:space="preserve"><value>Shut down</value></data>
+  <data name="VmTabOverview.Text" xml:space="preserve"><value>Overview</value></data>
+  <data name="VmTabHardware.Text" xml:space="preserve"><value>Hardware</value></data>
+  <data name="VmTabDisplay.Text" xml:space="preserve"><value>Display</value></data>
+  <data name="VmTabSnapshots.Text" xml:space="preserve"><value>Snapshots</value></data>
+  <data name="VmFilesTitle.Text" xml:space="preserve"><value>Files</value></data>
+  <data name="VmFilesDesc.Text" xml:space="preserve"><value>The VM's disk, snapshots, display settings and icon.</value></data>
+  <data name="VmOpenFolder.Content" xml:space="preserve"><value>Open VM folder</value></data>
+  <data name="VmCopyPath.Content" xml:space="preserve"><value>Copy path</value></data>
+  <data name="VmToolsTitle.Text" xml:space="preserve"><value>Guest components</value></data>
+  <data name="VmUpdateTools.Content" xml:space="preserve"><value>Update guest components</value></data>
+  <data name="VmHardwareNote.Text" xml:space="preserve"><value>Can be changed while the VM is stopped.</value></data>
+  <data name="VmEditHardware.Text" xml:space="preserve"><value>Edit hardware</value></data>
+  <data name="VmResolutionTitle.Text" xml:space="preserve"><value>Resolution</value></data>
+  <data name="VmResolutionDesc.Text" xml:space="preserve"><value>Adaptive follows the size of the VM window; Fixed keeps one resolution and scales it.</value></data>
+  <data name="VmRateTitle.Text" xml:space="preserve"><value>Refresh rate</value></data>
+  <data name="VmRateDesc.Text" xml:space="preserve"><value>How often the VM draws its screen</value></data>
+  <data name="VmStreamTitle.Text" xml:space="preserve"><value>Streaming mode</value></data>
+  <data name="VmStreamDesc.Text" xml:space="preserve"><value>Quality sends exact pixels. Performance has the VM's GPU encode video: smoother in games.</value></data>
+  <data name="StreamQuality.Content" xml:space="preserve"><value>Quality</value></data>
+  <data name="StreamPerformance.Content" xml:space="preserve"><value>Performance (games)</value></data>
+  <data name="VmCodecTitle.Text" xml:space="preserve"><value>Codec</value></data>
+  <data name="CodecAuto.Content" xml:space="preserve"><value>Auto</value></data>
+  <data name="CodecH264.Content" xml:space="preserve"><value>H.264</value></data>
+  <data name="CodecHevc.Content" xml:space="preserve"><value>HEVC (H.265)</value></data>
+  <data name="VmBitrateTitle.Text" xml:space="preserve"><value>Bit rate</value></data>
+  <data name="VmBitrateDesc.Text" xml:space="preserve"><value>How much data the picture may use each second</value></data>
+  <data name="VmMoreDisplay.Text" xml:space="preserve"><value>More display options (FPS counter, borderless fullscreen with F11, clipboard, audio) are in the VM window: right-click its title bar.</value></data>
+  <data name="VmDisksTitle.Text" xml:space="preserve"><value>Disks</value></data>
+  <data name="VmSnapshotNew.Content" xml:space="preserve"><value>New snapshot</value></data>
+  <data name="VmSnapshotRename.Content" xml:space="preserve"><value>Rename</value></data>
+  <data name="VmSnapshotDelete.Content" xml:space="preserve"><value>Delete</value></data>
+  <data name="Vm_AgentConnected" xml:space="preserve"><value>agent connected</value></data>
+  <data name="Fact_Status" xml:space="preserve"><value>Status</value></data>
+  <data name="Fact_Os" xml:space="preserve"><value>Operating system</value></data>
+  <data name="Fact_TemplateSuffix" xml:space="preserve"><value>(template)</value></data>
+  <data name="Fact_Agent" xml:space="preserve"><value>In-VM agent</value></data>
+  <data name="Agent_NotUsed" xml:space="preserve"><value>Not used (manual install)</value></data>
+  <data name="Agent_VmOff" xml:space="preserve"><value>VM is off</value></data>
+  <data name="Agent_Connected" xml:space="preserve"><value>Connected</value></data>
+  <data name="Agent_NotConnected" xml:space="preserve"><value>Not connected</value></data>
+  <data name="Fact_Ip" xml:space="preserve"><value>IP address</value></data>
+  <data name="Fact_Gateway" xml:space="preserve"><value>gateway {0}</value></data>
+  <data name="Fact_KeyDeployedSuffix" xml:space="preserve"><value>(key deployed)</value></data>
+  <data name="Fact_BootsFrom" xml:space="preserve"><value>Boots from</value></data>
+  <data name="Fact_DiskFolder" xml:space="preserve"><value>Disk folder</value></data>
+  <data name="Tools_Copying" xml:space="preserve"><value>Copying this version’s agent, helpers and display driver into the VM’s disk…</value></data>
+  <data name="Tools_NotYet" xml:space="preserve"><value>Installed with the VM. Available to update once Windows setup has finished.</value></data>
+  <data name="Tools_OutdatedAuto" xml:space="preserve"><value>This version of App Sandbox has newer components than this VM (agent, helpers, display driver). They are copied in automatically the next time the VM starts, or now: the VM must be stopped. The display driver installs during the next start.</value></data>
+  <data name="Tools_OutdatedManual" xml:space="preserve"><value>This version of App Sandbox has newer components than this VM (agent, helpers, display driver). Update them now: the VM must be stopped. The display driver installs during the next start.</value></data>
+  <data name="Tools_UpToDate" xml:space="preserve"><value>Up to date with this version of App Sandbox.</value></data>
+  <data name="Tools_ShutDownFirst" xml:space="preserve"><value>Shut the VM down first</value></data>
+  <data name="Label_Processors" xml:space="preserve"><value>Processors</value></data>
+  <data name="Label_Memory" xml:space="preserve"><value>Memory</value></data>
+  <data name="Label_Disk" xml:space="preserve"><value>Disk</value></data>
+  <data name="Label_Gpu" xml:space="preserve"><value>GPU</value></data>
+  <data name="Label_Gpus" xml:space="preserve"><value>GPUs</value></data>
+  <data name="Label_Network" xml:space="preserve"><value>Network</value></data>
+  <data name="Label_FreeSpaceDefault" xml:space="preserve"><value>Free space in the default VM folder</value></data>
+  <data name="Unit_OneCore" xml:space="preserve"><value>1 core</value></data>
+  <data name="Unit_Cores" xml:space="preserve"><value>{0} cores</value></data>
+  <data name="Hardware_StopToEdit" xml:space="preserve"><value>Stop the VM to change its hardware</value></data>
+  <data name="DisplayOld_Title" xml:space="preserve"><value>This VM has the older display driver</value></data>
+  <data name="DisplayOld_RunningAuto" xml:space="preserve"><value>It stays at 1920 × 1080 at 60 Hz. Shut the VM down and start it again: App Sandbox updates its components before it starts.</value></data>
+  <data name="DisplayOld_RunningManual" xml:space="preserve"><value>It stays at 1920 × 1080 at 60 Hz. Shut the VM down, then use Update guest components.</value></data>
+  <data name="DisplayOld_Stopped" xml:space="preserve"><value>It stays at 1920 × 1080 at 60 Hz. Update its guest components, then start the VM.</value></data>
+  <data name="Display_Supported" xml:space="preserve"><value>The display driver in this VM supports these settings. Changes apply in a few seconds.</value></data>
+  <data name="Display_OpenWindow" xml:space="preserve"><value>Open the VM window to apply changes and check the VM’s display driver.</value></data>
+  <data name="Display_SavedNow" xml:space="preserve"><value>Saved now; applied when the VM window opens.</value></data>
+  <data name="Stream_Active" xml:space="preserve"><value>Active: the VM’s GPU is encoding the picture.</value></data>
+  <data name="Stream_ActiveCodec" xml:space="preserve"><value>Active: the VM’s GPU is encoding the picture ({0}).</value></data>
+  <data name="Stream_NeedsDriver" xml:space="preserve"><value>Needs the updated display driver: shut the VM down and update its guest components.</value></data>
+  <data name="Stream_NotActive" xml:space="preserve"><value>Not active: the VM’s GPU has no hardware video encoder (GPU partitioning off?) or this PC cannot decode H.264. Showing exact pixels instead; the VM window’s log has details.</value></data>
+  <data name="Stream_Applied" xml:space="preserve"><value>Applied when the VM window is open. Needs GPU partitioning so the VM has a hardware video encoder.</value></data>
+  <data name="Codec_InUse" xml:space="preserve"><value>In use: {0}.</value></data>
+  <data name="Codec_NeedsHevc" xml:space="preserve"><value>HEVC needs “HEVC Video Extensions” from the Microsoft Store on this PC; until then H.264 is used.</value></data>
+  <data name="Codec_AutoNote" xml:space="preserve"><value>Auto uses HEVC (sharper at the same bit rate) when this PC and the VM’s GPU support it, otherwise H.264.</value></data>
+  <data name="Codec_BitrateNote" xml:space="preserve"><value>More bit rate gives a sharper picture in fast motion.</value></data>
+  <data name="Display_Adaptive" xml:space="preserve"><value>Adaptive (follows the window)</value></data>
+  <data name="Display_Ultrawide" xml:space="preserve"><value>Ultrawide</value></data>
+  <data name="Display_BitrateAuto" xml:space="preserve"><value>Auto</value></data>
+  <data name="Snap_Current" xml:space="preserve"><value>Current: {0}</value></data>
+  <data name="Snap_Locked" xml:space="preserve"><value>Stop the VM to select a different disk or manage snapshots.</value></data>
+  <data name="Snap_None" xml:space="preserve"><value>No snapshots. This VM uses its original disk.</value></data>
+  <data name="Snap_ResumeCurrent" xml:space="preserve"><value>The next start resumes the current disk. A frozen disk will start in a new branch.</value></data>
+  <data name="Snap_ResumeBranch" xml:space="preserve"><value>The next start resumes this branch.</value></data>
+  <data name="Snap_NewBranchFrom" xml:space="preserve"><value>The next start creates a new branch from this disk.</value></data>
+  <data name="Snap_CurrentSuffix" xml:space="preserve"><value>(current)</value></data>
+  <data name="Snap_Modified" xml:space="preserve"><value>Modified {0}</value></data>
+  <data name="Snap_SizeWithParents" xml:space="preserve"><value>{0} GB including parent disks</value></data>
+  <data name="Snap_Created" xml:space="preserve"><value>Created {0}</value></data>
+  <data name="Snap_NewBranchOnStart" xml:space="preserve"><value>New branch on start</value></data>
+  <data name="Snap_OriginalDisk" xml:space="preserve"><value>Original disk</value></data>
+  <data name="Snap_ChangedWarn" xml:space="preserve"><value>Snapshots changed. Select the disk again.</value></data>
+  <data name="Snap_NewTitle" xml:space="preserve"><value>New snapshot</value></data>
+  <data name="Snap_NewMessage" xml:space="preserve"><value>Freeze the current disk as a new snapshot; the VM continues on a new branch of it. Snapshots are frozen points in time that you can create independent branches from.</value></data>
+  <data name="Snap_NameLabel" xml:space="preserve"><value>Snapshot name</value></data>
+  <data name="Snap_DefaultName" xml:space="preserve"><value>Snapshot {0}</value></data>
+  <data name="Rename_Title" xml:space="preserve"><value>Rename</value></data>
+  <data name="Rename_Message" xml:space="preserve"><value>Enter a new name:</value></data>
+  <data name="Rename_Label" xml:space="preserve"><value>Name</value></data>
+  <data name="Rename_Confirm" xml:space="preserve"><value>Rename</value></data>
+  <data name="Snap_InUseTitle" xml:space="preserve"><value>Snapshot in use</value></data>
+  <data name="Snap_InUseMessage" xml:space="preserve"><value>Snapshot "{0}" was taken on "{1}" and depends on its disk. Delete "{0}" first.</value></data>
+  <data name="Snap_DeleteBranchTitle" xml:space="preserve"><value>Delete branch?</value></data>
+  <data name="Snap_DeleteSnapshotTitle" xml:space="preserve"><value>Delete snapshot?</value></data>
+  <data name="Snap_DeleteBranchMessage" xml:space="preserve"><value>Delete branch "{0}"? Its parent disk will be kept.</value></data>
+  <data name="Snap_DeleteSnapshotMessage" xml:space="preserve"><value>Delete snapshot "{0}" and all its branches?</value></data>
+  <data name="Edit_Title" xml:space="preserve"><value>Edit {0}</value></data>
+  <data name="Edit_RamHost" xml:space="preserve"><value>This PC has {0} MB; running VMs use {1} MB.</value></data>
+  <data name="Edit_CoresHost" xml:space="preserve"><value>This PC has {0} cores; running VMs use {1}.</value></data>
+  <data name="Edit_ErrGone" xml:space="preserve"><value>This VM no longer exists.</value></data>
+  <data name="Edit_ErrRunning" xml:space="preserve"><value>Stop the VM before editing its configuration.</value></data>
+  <data name="Edit_ErrChanged" xml:space="preserve"><value>These settings changed in another interface. Reopen this editor to review the latest values.</value></data>
+  <data name="Edit_ErrCores" xml:space="preserve"><value>CPU cores must be a whole number of at least 1.</value></data>
+  <data name="Edit_ErrRam" xml:space="preserve"><value>RAM must be a whole number of at least {0} MB.</value></data>
+  <data name="Create_Title" xml:space="preserve"><value>New virtual machine</value></data>
+  <data name="Create_CreateVm" xml:space="preserve"><value>Create VM</value></data>
+  <data name="Create_Creating" xml:space="preserve"><value>Creating…</value></data>
+  <data name="Create_BuildTemplate" xml:space="preserve"><value>Build template</value></data>
+  <data name="Create_IsoPlaceholder" xml:space="preserve"><value>Installer ISO</value></data>
+  <data name="Create_PasswordPlaceholder" xml:space="preserve"><value>Choose a password</value></data>
+  <data name="Create_ConfirmPlaceholder" xml:space="preserve"><value>Type it again</value></data>
+  <data name="Create_TestMode" xml:space="preserve"><value>Test mode</value></data>
+  <data name="Create_TestModeTip" xml:space="preserve"><value>Disable Secure Boot and enable test-signing (required to load the test-signed guest drivers)</value></data>
+  <data name="Create_SshServer" xml:space="preserve"><value>SSH server</value></data>
+  <data name="Create_SshServerTip" xml:space="preserve"><value>Exposes the VM's sshd on a port of this PC only</value></data>
+  <data name="Create_SshKey" xml:space="preserve"><value>Deploy SSH key</value></data>
+  <data name="Create_SshKeyTip" xml:space="preserve"><value>Deploy the App Sandbox SSH public key so you can connect with key auth (requires SSH server)</value></data>
+  <data name="Create_DeleteTemplateTip" xml:space="preserve"><value>Delete the selected template</value></data>
+  <data name="Create_OsOther" xml:space="preserve"><value>Other (manual install)</value></data>
+  <data name="Create_AdapterAuto" xml:space="preserve"><value>(Auto)</value></data>
+  <data name="Create_TemplateLabel" xml:space="preserve"><value>Or a template</value></data>
+  <data name="Create_UserLabel" xml:space="preserve"><value>Username</value></data>
+  <data name="Create_PasswordLabel" xml:space="preserve"><value>Password</value></data>
+  <data name="Create_AccountHelp" xml:space="preserve"><value>The administrator account in the VM. You sign in with it, and SSH uses it when you turn SSH on.</value></data>
+  <data name="Create_OptionsLabel" xml:space="preserve"><value>Options</value></data>
+  <data name="Create_ManualNote" xml:space="preserve"><value>Manual install: App Sandbox boots the ISO into an empty disk and opens the VM's console; you install the system yourself. There is no GPU acceleration, shared clipboard, audio or SSH, and the ISO stays attached until you remove it from the VM's menu.</value></data>
+  <data name="Create_OsLabel" xml:space="preserve"><value>Operating system</value></data>
+  <data name="Create_NameLabel" xml:space="preserve"><value>VM name</value></data>
+  <data name="Create_ImageLabel" xml:space="preserve"><value>Installer image</value></data>
+  <data name="Create_DiskSizeLabel" xml:space="preserve"><value>Disk size</value></data>
+  <data name="Create_DiskFolderLabel" xml:space="preserve"><value>Disk location</value></data>
+  <data name="Create_DiskFolderHelp" xml:space="preserve"><value>An existing folder. Disks are stored in a subfolder named after the VM.</value></data>
+  <data name="Create_RamHost" xml:space="preserve"><value>Host: {0} MB | VMs using: {1} MB</value></data>
+  <data name="Create_CoresHost" xml:space="preserve"><value>Host: {0} cores | VMs using: {1}</value></data>
+  <data name="Create_TemplateNone" xml:space="preserve"><value>(None)</value></data>
+  <data name="Create_TemplateNoneCount" xml:space="preserve"><value>(None — {0} available)</value></data>
+  <data name="Create_DeleteTemplateConfirm" xml:space="preserve"><value>Delete template "{0}"?
+
+Its disk image is deleted permanently.</value></data>
+  <data name="Create_Checking" xml:space="preserve"><value>Checking…</value></data>
+  <data name="Create_Unavailable" xml:space="preserve"><value>unavailable</value></data>
+  <data name="Create_DiskInfo" xml:space="preserve"><value>Free: {0} | VMs allocated: {1} GB</value></data>
+  <data name="Create_Failed" xml:space="preserve"><value>The VM could not be created. Details are in Activity.</value></data>
+  <data name="Err_FolderControl" xml:space="preserve"><value>Disk folder cannot contain control characters.</value></data>
+  <data name="Err_FolderAbsolute" xml:space="preserve"><value>Disk folder must be an absolute path.</value></data>
+  <data name="Err_FolderInvalid" xml:space="preserve"><value>Disk folder contains invalid characters.</value></data>
+  <data name="Err_NameRequired" xml:space="preserve"><value>VM name is required.</value></data>
+  <data name="Err_NameTooLongOther" xml:space="preserve"><value>VM name cannot exceed 63 characters.</value></data>
+  <data name="Err_NameTooLong" xml:space="preserve"><value>VM name cannot exceed 15 characters (NetBIOS limit).</value></data>
+  <data name="Err_NameCharacters" xml:space="preserve"><value>VM name can only contain letters, digits, and hyphens.</value></data>
+  <data name="Err_NameDigits" xml:space="preserve"><value>VM name cannot be only digits.</value></data>
+  <data name="Err_NameHyphen" xml:space="preserve"><value>VM name cannot start or end with a hyphen.</value></data>
+  <data name="Err_NameVmExists" xml:space="preserve"><value>A VM with this name already exists.</value></data>
+  <data name="Err_NameTemplateExists" xml:space="preserve"><value>A template with this name already exists.</value></data>
+  <data name="Err_UserRequired" xml:space="preserve"><value>Username is required.</value></data>
+  <data name="Err_UserTooLong" xml:space="preserve"><value>Username cannot exceed 20 characters.</value></data>
+  <data name="Err_UserCharacters" xml:space="preserve"><value>Username contains invalid characters.</value></data>
+  <data name="Err_UserDots" xml:space="preserve"><value>Username cannot be only dots or spaces.</value></data>
+  <data name="Err_UserPeriod" xml:space="preserve"><value>Username cannot end with a period.</value></data>
+  <data name="Err_UserReserved" xml:space="preserve"><value>Username is a reserved name.</value></data>
+  <data name="Err_UserMatchesName" xml:space="preserve"><value>Username cannot match the VM name (Windows computer name).</value></data>
+  <data name="Err_PasswordRequired" xml:space="preserve"><value>Choose a password for the VM’s administrator account.</value></data>
+  <data name="Err_PasswordNul" xml:space="preserve"><value>Password cannot contain NUL characters.</value></data>
+  <data name="Err_PasswordTooLong" xml:space="preserve"><value>Password is too long (max 127 characters for Windows).</value></data>
+  <data name="Err_ManualTemplate" xml:space="preserve"><value>Manual-install VMs cannot be templates.</value></data>
+  <data name="Err_TemplateNeedsImage" xml:space="preserve"><value>Select an OS image to build a new template.</value></data>
+  <data name="Err_ImageOrTemplate" xml:space="preserve"><value>Choose an installer ISO (Browse…) or a template to continue.</value></data>
+  <data name="Err_Image" xml:space="preserve"><value>Choose an installer ISO (Browse…) to continue.</value></data>
+  <data name="Err_DiskSize" xml:space="preserve"><value>Disk size must be a whole number of at least 1 GB.</value></data>
+  <data name="Err_Memory" xml:space="preserve"><value>Memory must be an even number of at least 512 MB.</value></data>
+  <data name="Err_Processors" xml:space="preserve"><value>Processors must be a whole number of at least 1.</value></data>
+  <data name="Err_FolderUnavailable" xml:space="preserve"><value>The disk location is unavailable. Choose another one.</value></data>
+  <data name="Err_FolderChecking" xml:space="preserve"><value>Checking the disk location…</value></data>
+  <data name="Err_PasswordMismatch" xml:space="preserve"><value>The passwords don’t match.</value></data>
+  <data name="Err_PasswordConfirm" xml:space="preserve"><value>Type the password again in Confirm.</value></data>
+  <data name="SettingsTitle.Text" xml:space="preserve"><value>Settings</value></data>
+  <data name="SettingsSubtitle.Text" xml:space="preserve"><value>How App Sandbox looks and behaves</value></data>
+  <data name="SettingsAppearanceSection.Text" xml:space="preserve"><value>APPEARANCE</value></data>
+  <data name="SettingsSystemSection.Text" xml:space="preserve"><value>SYSTEM</value></data>
+  <data name="SettingsCloseTitle.Text" xml:space="preserve"><value>When closing the window with VMs running</value></data>
+  <data name="SettingsCloseDesc.Text" xml:space="preserve"><value>Exiting App Sandbox turns its VMs off; in the notification area they keep running</value></data>
+  <data name="CloseAsk.Content" xml:space="preserve"><value>Ask every time</value></data>
+  <data name="CloseTray.Content" xml:space="preserve"><value>Keep running in the tray</value></data>
+  <data name="SettingsVmSection.Text" xml:space="preserve"><value>VIRTUAL MACHINES</value></data>
+  <data name="SettingsAutoUpdateTitle.Text" xml:space="preserve"><value>Update guest components automatically</value></data>
+  <data name="SettingsAutoUpdateDesc.Text" xml:space="preserve"><value>Before a Windows VM starts, copy in this version's agent, helpers and display driver when they are newer</value></data>
+  <data name="SettingsViewerSection.Text" xml:space="preserve"><value>VM WINDOWS</value></data>
+  <data name="SettingsTitleStatsTitle.Text" xml:space="preserve"><value>Show resolution and FPS in the title bar</value></data>
+  <data name="SettingsTitleStatsDesc.Text" xml:space="preserve"><value>Of every VM window</value></data>
+  <data name="SettingsToolbarTitle.Text" xml:space="preserve"><value>Floating toolbar</value></data>
+  <data name="SettingsToolbarDesc.Text" xml:space="preserve"><value>Fullscreen, display options and shut down at the top of the VM window</value></data>
+  <data name="SettingsRendererTitle.Text" xml:space="preserve"><value>Renderer</value></data>
+  <data name="SettingsRendererDesc.Text" xml:space="preserve"><value>What draws the VM's picture on this PC; applies to windows opened from now on</value></data>
+  <data name="RendererD3D11.Content" xml:space="preserve"><value>Direct3D 11</value></data>
+  <data name="RendererD3D12.Content" xml:space="preserve"><value>Direct3D 12</value></data>
+  <data name="SettingsMcpSection.Text" xml:space="preserve"><value>AI AGENTS (MCP)</value></data>
+  <data name="SettingsComputerSection.Text" xml:space="preserve"><value>THIS COMPUTER</value></data>
+  <data name="SettingsFoldersSection.Text" xml:space="preserve"><value>FOLDERS AND LOGS</value></data>
+  <data name="SettingsVmFolderTitle.Text" xml:space="preserve"><value>Default VM folder</value></data>
+  <data name="SettingsOpenButton.Content" xml:space="preserve"><value>Open</value></data>
+  <data name="SettingsDataFolderTitle.Text" xml:space="preserve"><value>App Sandbox data</value></data>
+  <data name="SettingsLogTitle.Text" xml:space="preserve"><value>Activity log</value></data>
+  <data name="SettingsShowInFolder.Content" xml:space="preserve"><value>Show in folder</value></data>
+  <data name="SettingsDiagTitle.Text" xml:space="preserve"><value>Diagnostic info</value></data>
+  <data name="SettingsDiagDesc.Text" xml:space="preserve"><value>Version, Windows build, GPUs and VM states for a bug report; no passwords or account names</value></data>
+  <data name="SettingsCopyButton.Content" xml:space="preserve"><value>Copy</value></data>
+  <data name="SettingsAboutSection.Text" xml:space="preserve"><value>ABOUT</value></data>
+  <data name="SettingsAboutDesc.Text" xml:space="preserve"><value>Virtual machines with GPU acceleration for Windows 11</value></data>
+  <data name="SettingsLicenseTitle.Text" xml:space="preserve"><value>License</value></data>
+  <data name="SettingsLicenseDesc.Text" xml:space="preserve"><value>MIT License, and the notices of the components App Sandbox ships</value></data>
+  <data name="SettingsLicenseButton.Content" xml:space="preserve"><value>License</value></data>
+  <data name="SettingsNoticesButton.Content" xml:space="preserve"><value>Third-party notices</value></data>
+  <data name="SettingsProjectTitle.Text" xml:space="preserve"><value>Project page</value></data>
+  <data name="SettingsReleasesLink.Content" xml:space="preserve"><value>Releases</value></data>
+  <data name="SettingsIssuesLink.Content" xml:space="preserve"><value>Report a problem</value></data>
+  <data name="Settings_DefaultVmFolder" xml:space="preserve"><value>Default VM folder</value></data>
+  <data name="Settings_VmAndDataFolder" xml:space="preserve"><value>VM and app data folder</value></data>
+  <data name="Settings_LicenseFork" xml:space="preserve"><value>MIT License. {0} is a fork of {1} by James Stringer.</value></data>
+  <data name="Settings_LicenseOwn" xml:space="preserve"><value>MIT License, by James Stringer and contributors.</value></data>
+  <data name="Settings_Version" xml:space="preserve"><value>Version {0}</value></data>
+  <data name="Settings_VersionBuild" xml:space="preserve"><value>Version {0} (build {1})</value></data>
+  <data name="Mcp_ReadOnly" xml:space="preserve"><value>Read-only</value></data>
+  <data name="Mcp_ReadOnlyDesc" xml:space="preserve"><value>Agents can look (list VMs, screenshots, logs) but not start, change or delete anything.</value></data>
+  <data name="Mcp_StillStarting" xml:space="preserve"><value>still starting</value></data>
+</root>

@@ -14,38 +14,7 @@ internal static class Forms
     /// lookup in the application's resources answers for the Windows theme,
     /// which is another one when Settings pins Light or Dark.
     /// </summary>
-    public static Brush Brush(string key)
-    {
-        string theme = (MainWindow.Current?.Theme ?? ElementTheme.Default) switch
-        {
-            ElementTheme.Light => "Light",
-            ElementTheme.Dark => "Default",   // WinUI keeps its dark brushes under "Default"
-            _ => "",
-        };
-        if (theme.Length == 0) return (Brush)Application.Current.Resources[key];
-
-        // Looked up once per theme and name: the search walks every merged dictionary.
-        if (!Themed.TryGetValue((theme, key), out Brush? brush))
-        {
-            var watch = System.Diagnostics.Stopwatch.StartNew();
-            brush = Find(Application.Current.Resources, key, theme, 0) as Brush ?? (Brush)Application.Current.Resources[key];
-            Themed[(theme, key)] = brush;
-            if (watch.ElapsedMilliseconds > 50) UiSettings.Log($"Brush {key} ({theme}) took {watch.ElapsedMilliseconds} ms");
-        }
-        return brush;
-    }
-
-    private static readonly Dictionary<(string Theme, string Key), Brush> Themed = [];
-
-    private static object? Find(ResourceDictionary dictionary, string key, string theme, int depth)
-    {
-        if (depth > 8) return null;
-        if (dictionary.ThemeDictionaries.TryGetValue(theme, out object? found) && found is ResourceDictionary themed &&
-            themed.TryGetValue(key, out object? value)) return value;
-        foreach (var merged in dictionary.MergedDictionaries)
-            if (Find(merged, key, theme, depth + 1) is { } deeper) return deeper;
-        return null;
-    }
+    public static Brush Brush(string key) => ThemeResources.Brush(key);
 
     public static TextBlock Caption(string text) => new()
     {
@@ -106,8 +75,8 @@ internal static class Forms
     public static ComboBox GpuCombo(int mode, string id)
     {
         var combo = new ComboBox { MinWidth = 260, HorizontalAlignment = HorizontalAlignment.Left };
-        combo.Items.Add(new ComboBoxItem { Content = "None", Tag = (0, "") });
-        combo.Items.Add(new ComboBoxItem { Content = "Default GPU", Tag = (1, "") });
+        combo.Items.Add(new ComboBoxItem { Content = Loc.Get("Gpu_None"), Tag = (0, "") });
+        combo.Items.Add(new ComboBoxItem { Content = Loc.Get("Gpu_Default"), Tag = (1, "") });
         foreach (var gpu in AppState.Current.Host.Gpus)
             combo.Items.Add(new ComboBoxItem { Content = gpu.Name, Tag = (1, gpu.Id) });
 

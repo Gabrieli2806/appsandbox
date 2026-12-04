@@ -10,7 +10,7 @@
             <!-- Header: back, the VM's tile and name, its state, and what can be done to it now. -->
             <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="14">
                 <Button Style="{StaticResource SubtleIconButtonStyle}" VerticalAlignment="Center" Click="Back_Click"
-                        AutomationProperties.Name="Back to virtual machines" ToolTipService.ToolTip="Back to virtual machines">
+                        x:Uid="VmBackButton">
                     <FontIcon Glyph="&#xE72B;" FontSize="16" />
                 </Button>
                 <Border Grid.Column="1" Style="{StaticResource PageIconTileStyle}">
@@ -39,9 +39,9 @@
                             <TextBlock x:Name="PrimaryText" />
                         </StackPanel>
                     </Button>
-                    <Button x:Name="ShutDownButton" Content="Shut down" Click="ShutDown_Click" />
+                    <Button x:Name="ShutDownButton" x:Uid="VmShutDownButton" Click="ShutDown_Click" />
                     <Button x:Name="MoreButton" Style="{StaticResource IconButtonStyle}" Click="More_Click"
-                            AutomationProperties.Name="More actions" ToolTipService.ToolTip="More actions">
+                            x:Uid="MoreActionsButton">
                         <FontIcon Glyph="&#xE712;" FontSize="16" />
                     </Button>
                 </StackPanel>
@@ -51,10 +51,10 @@
             <InfoBar x:Name="ErrorBar" Severity="Error" IsOpen="False" IsClosable="True" CloseButtonClick="ErrorBar_Close" />
 
             <SelectorBar x:Name="Sections" Margin="-12,4,0,0" SelectionChanged="Sections_SelectionChanged">
-                <SelectorBarItem Text="Overview" Tag="overview" />
-                <SelectorBarItem Text="Hardware" Tag="hardware" />
-                <SelectorBarItem x:Name="DisplayTab" Text="Display" Tag="display" />
-                <SelectorBarItem x:Name="SnapshotsTab" Text="Snapshots" Tag="snapshots" />
+                <SelectorBarItem x:Uid="VmTabOverview" Tag="overview" />
+                <SelectorBarItem x:Uid="VmTabHardware" Tag="hardware" />
+                <SelectorBarItem x:Name="DisplayTab" x:Uid="VmTabDisplay" Tag="display" />
+                <SelectorBarItem x:Name="SnapshotsTab" x:Uid="VmTabSnapshots" Tag="snapshots" />
             </SelectorBar>
 
             <!-- ============================ Overview ============================ -->
@@ -67,13 +67,13 @@
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                         <FontIcon Glyph="&#xE838;" Style="{StaticResource RowGlyphStyle}" />
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock Text="Files" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                            <TextBlock Text="The VM's disk, snapshots, display settings and icon." Style="{StaticResource RowDescriptionStyle}" />
+                            <TextBlock x:Uid="VmFilesTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock x:Uid="VmFilesDesc" Style="{StaticResource RowDescriptionStyle}" />
                             <TextBlock x:Name="FolderText" Style="{StaticResource RowDescriptionStyle}" IsTextSelectionEnabled="True" FontFamily="Cascadia Mono, Consolas" Margin="0,4,0,0" />
                         </StackPanel>
                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <Button Content="Open VM folder" Click="OpenFolder_Click" />
-                            <Button Content="Copy path" Click="CopyPath_Click" />
+                            <Button x:Uid="VmOpenFolder" Click="OpenFolder_Click" />
+                            <Button x:Uid="VmCopyPath" Click="CopyPath_Click" />
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -82,10 +82,10 @@
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                         <FontIcon Glyph="&#xE895;" Style="{StaticResource RowGlyphStyle}" />
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock Text="Guest components" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock x:Uid="VmToolsTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
                             <TextBlock x:Name="ToolsText" Style="{StaticResource RowDescriptionStyle}" />
                         </StackPanel>
-                        <Button x:Name="ToolsButton" Grid.Column="2" Content="Update guest components" VerticalAlignment="Center" Click="UpdateTools_Click" />
+                        <Button x:Name="ToolsButton" x:Uid="VmUpdateTools" Grid.Column="2" VerticalAlignment="Center" Click="UpdateTools_Click" />
                     </Grid>
                 </Border>
             </StackPanel>
@@ -95,11 +95,11 @@
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel Spacing="12">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                            <TextBlock Text="Can be changed while the VM is stopped." Style="{StaticResource RowDescriptionStyle}" VerticalAlignment="Center" />
+                            <TextBlock x:Uid="VmHardwareNote" Style="{StaticResource RowDescriptionStyle}" VerticalAlignment="Center" />
                             <Button x:Name="EditButton" Grid.Column="1" Click="Edit_Click">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <FontIcon Glyph="&#xE9E9;" FontSize="14" />
-                                    <TextBlock Text="Edit hardware" />
+                                    <TextBlock x:Uid="VmEditHardware" />
                                 </StackPanel>
                             </Button>
                         </Grid>
@@ -113,7 +113,7 @@
             <StackPanel x:Name="DisplayPanel" Spacing="12" Visibility="Collapsed">
                 <InfoBar x:Name="DisplayNote" IsOpen="True" IsClosable="False">
                     <InfoBar.ActionButton>
-                        <Button x:Name="DisplayUpdateButton" Content="Update guest components" Click="UpdateTools_Click" />
+                        <Button x:Name="DisplayUpdateButton" x:Uid="VmUpdateTools" Click="UpdateTools_Click" />
                     </InfoBar.ActionButton>
                 </InfoBar>
 
@@ -122,16 +122,16 @@
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                             <FontIcon Glyph="&#xE7F4;" Style="{StaticResource RowGlyphStyle}" />
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="Resolution" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                <TextBlock Text="Adaptive follows the size of the VM window; Fixed keeps one resolution and scales it." Style="{StaticResource RowDescriptionStyle}" />
+                                <TextBlock x:Uid="VmResolutionTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock x:Uid="VmResolutionDesc" Style="{StaticResource RowDescriptionStyle}" />
                             </StackPanel>
                             <ComboBox x:Name="ResolutionCombo" Grid.Column="2" Width="250" VerticalAlignment="Center" SelectionChanged="Resolution_SelectionChanged" />
                         </Grid>
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                             <FontIcon Glyph="&#xE916;" Style="{StaticResource RowGlyphStyle}" />
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="Refresh rate" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                <TextBlock Text="How often the VM draws its screen" Style="{StaticResource RowDescriptionStyle}" />
+                                <TextBlock x:Uid="VmRateTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock x:Uid="VmRateDesc" Style="{StaticResource RowDescriptionStyle}" />
                             </StackPanel>
                             <ComboBox x:Name="RateCombo" Grid.Column="2" Width="250" VerticalAlignment="Center" SelectionChanged="Rate_SelectionChanged" />
                         </Grid>
@@ -143,33 +143,33 @@
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                             <FontIcon Glyph="&#xE7FC;" Style="{StaticResource RowGlyphStyle}" />
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="Streaming mode" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                <TextBlock Text="Quality sends exact pixels. Performance has the VM's GPU encode video: smoother in games." Style="{StaticResource RowDescriptionStyle}" />
+                                <TextBlock x:Uid="VmStreamTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock x:Uid="VmStreamDesc" Style="{StaticResource RowDescriptionStyle}" />
                                 <TextBlock x:Name="StreamNote" Style="{StaticResource RowDescriptionStyle}" Margin="0,4,0,0" />
                             </StackPanel>
                             <ComboBox x:Name="StreamCombo" Grid.Column="2" Width="250" VerticalAlignment="Center" SelectionChanged="Stream_SelectionChanged">
-                                <ComboBoxItem Content="Quality" Tag="quality" />
-                                <ComboBoxItem Content="Performance (games)" Tag="performance" />
+                                <ComboBoxItem x:Uid="StreamQuality" Tag="quality" />
+                                <ComboBoxItem x:Uid="StreamPerformance" Tag="performance" />
                             </ComboBox>
                         </Grid>
                         <StackPanel x:Name="StreamOptions" Spacing="12">
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                                 <FontIcon Glyph="&#xE714;" Style="{StaticResource RowGlyphStyle}" />
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="Codec" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                    <TextBlock x:Uid="VmCodecTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                     <TextBlock x:Name="CodecNote" Style="{StaticResource RowDescriptionStyle}" />
                                 </StackPanel>
                                 <ComboBox x:Name="CodecCombo" Grid.Column="2" Width="250" VerticalAlignment="Center" SelectionChanged="Codec_SelectionChanged">
-                                    <ComboBoxItem Content="Auto" Tag="auto" />
-                                    <ComboBoxItem Content="H.264" Tag="h264" />
-                                    <ComboBoxItem Content="HEVC (H.265)" Tag="hevc" />
+                                    <ComboBoxItem x:Uid="CodecAuto" Tag="auto" />
+                                    <ComboBoxItem x:Uid="CodecH264" Tag="h264" />
+                                    <ComboBoxItem x:Uid="CodecHevc" Tag="hevc" />
                                 </ComboBox>
                             </Grid>
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                                 <FontIcon Glyph="&#xEC4A;" Style="{StaticResource RowGlyphStyle}" />
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="Bit rate" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                    <TextBlock Text="How much data the picture may use each second" Style="{StaticResource RowDescriptionStyle}" />
+                                    <TextBlock x:Uid="VmBitrateTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                    <TextBlock x:Uid="VmBitrateDesc" Style="{StaticResource RowDescriptionStyle}" />
                                 </StackPanel>
                                 <ComboBox x:Name="BitrateCombo" Grid.Column="2" Width="250" VerticalAlignment="Center" SelectionChanged="Bitrate_SelectionChanged" />
                             </Grid>
@@ -178,7 +178,7 @@
                 </Border>
 
                 <TextBlock Style="{StaticResource RowDescriptionStyle}"
-                           Text="More display options (FPS counter, borderless fullscreen with F11, clipboard, audio) are in the VM window: right-click its title bar." />
+                           x:Uid="VmMoreDisplay" />
             </StackPanel>
 
             <!-- ============================ Snapshots ============================ -->
@@ -188,14 +188,14 @@
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                             <FontIcon Glyph="&#xE81C;" Style="{StaticResource RowGlyphStyle}" />
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                <TextBlock Text="Disks" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock x:Uid="VmDisksTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                 <TextBlock x:Name="SnapshotCurrent" Style="{StaticResource RowDescriptionStyle}" />
                                 <TextBlock x:Name="SnapshotHelp" Style="{StaticResource RowDescriptionStyle}" />
                             </StackPanel>
                             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                <Button x:Name="SnapshotNew" Content="New snapshot" Click="SnapshotNew_Click" />
-                                <Button x:Name="SnapshotRename" Content="Rename" Click="SnapshotRename_Click" />
-                                <Button x:Name="SnapshotDelete" Content="Delete" Click="SnapshotDelete_Click" />
+                                <Button x:Name="SnapshotNew" x:Uid="VmSnapshotNew" Click="SnapshotNew_Click" />
+                                <Button x:Name="SnapshotRename" x:Uid="VmSnapshotRename" Click="SnapshotRename_Click" />
+                                <Button x:Name="SnapshotDelete" x:Uid="VmSnapshotDelete" Click="SnapshotDelete_Click" />
                             </StackPanel>
                         </Grid>
                         <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />

@@ -97,41 +97,44 @@ public sealed class VmInfo
     {
         get
         {
-            if (PendingOp == "deleting") return ("Deleting", VmStatusKind.Busy);
-            if (PendingOp == "stopping") return ("Stopping", VmStatusKind.Stopping);
-            if (PendingOp == "shuttingDown") return ("Shutting down", VmStatusKind.Stopping);
-            if (CopyingDisk) return ((InstallComplete ? "Exporting " : "Importing ") + CopyProgress + "%", VmStatusKind.Busy);
-            if (UpdatingTools) return ("Updating components", VmStatusKind.Busy);
-            if (Starting) return ("Starting", VmStatusKind.Busy);
-            if (BuildingVhdx) return (VhdxStaging ? "Staging files" : "Building disk " + VhdxProgress + "%", VmStatusKind.Busy);
-            if (Running && ShuttingDown) return ("Shutting down", VmStatusKind.Stopping);
-            if (Running && IsTemplate) return ("Building template", VmStatusKind.Busy);
-            if (Running && !InstallComplete) return ("Installing Windows", VmStatusKind.Busy);
-            if (Running) return ("Running", VmStatusKind.Running);
-            return (IsTemplate ? "Template" : "Stopped", VmStatusKind.Stopped);
+            if (PendingOp == "deleting") return (Loc.Get("Status_Deleting"), VmStatusKind.Busy);
+            if (PendingOp == "stopping") return (Loc.Get("Status_Stopping"), VmStatusKind.Stopping);
+            if (PendingOp == "shuttingDown") return (Loc.Get("Status_ShuttingDown"), VmStatusKind.Stopping);
+            if (CopyingDisk) return (Loc.GetFormat(InstallComplete ? "Status_Exporting" : "Status_Importing", CopyProgress), VmStatusKind.Busy);
+            if (UpdatingTools) return (Loc.Get("Status_UpdatingComponents"), VmStatusKind.Busy);
+            if (Starting) return (Loc.Get("Status_Starting"), VmStatusKind.Busy);
+            if (BuildingVhdx) return (VhdxStaging ? Loc.Get("Status_Staging") : Loc.GetFormat("Status_BuildingDisk", VhdxProgress), VmStatusKind.Busy);
+            if (Running && ShuttingDown) return (Loc.Get("Status_ShuttingDown"), VmStatusKind.Stopping);
+            if (Running && IsTemplate) return (Loc.Get("Status_BuildingTemplate"), VmStatusKind.Busy);
+            if (Running && !InstallComplete) return (Loc.Get("Status_InstallingWindows"), VmStatusKind.Busy);
+            if (Running) return (Loc.Get("Status_Running"), VmStatusKind.Running);
+            return (Loc.Get(IsTemplate ? "Status_Template" : "Status_Stopped"), VmStatusKind.Stopped);
         }
     }
 
     /// <summary>Building or copying a disk: there is a percentage to show.</summary>
     public int? Progress => CopyingDisk ? CopyProgress : BuildingVhdx && !VhdxStaging ? VhdxProgress : null;
 
-    public string GpuLabel => GpuName.Length > 0 ? GpuName : GpuMode == 1 ? "Default GPU" : "No GPU";
+    public string GpuLabel => GpuName.Length > 0 ? GpuName : Loc.Get(GpuMode == 1 ? "Gpu_Default" : "Gpu_NoGpu");
+
+    /// <summary>The system as people read it: "Windows", or "Other" in their language.</summary>
+    public string OsLabel => IsOther ? Loc.Get("Os_Other") : OsType;
 
     public static string RamLabel(int mb) => mb >= 1024 ? (Math.Round(mb / 102.4) / 10).ToString("0.#") + " GB" : mb + " MB";
 
-    public static string NetworkName(int mode) => mode switch { 1 => "NAT", 2 => "External", 3 => "Internal", _ => "None" };
+    public static string NetworkName(int mode) => Loc.Get(mode switch { 1 => "Network_Nat", 2 => "Network_External", 3 => "Network_Internal", _ => "Network_None" });
 
-    public string NetworkLabel => NetworkMode == 2 && NetAdapter.Length > 0 ? "External · " + NetAdapter : NetworkName(NetworkMode);
+    public string NetworkLabel => NetworkMode == 2 && NetAdapter.Length > 0 ? Loc.GetFormat("Network_ExternalAdapter", NetAdapter) : NetworkName(NetworkMode);
 
     public bool SshReady => SshEnabled && SshState is 2 or 4 && Running && !Busy;
 
     public string SshHint => SshState switch
     {
-        1 => "Installing OpenSSH in the guest...",
-        4 => $"Open an SSH terminal (localhost:{SshPort}, key deployed)",
-        2 => $"Open an SSH terminal (localhost:{SshPort})",
-        3 => "SSH install failed",
-        _ => "SSH: waiting for the in-VM agent",
+        1 => Loc.Get("Ssh_Installing"),
+        4 => Loc.GetFormat("Ssh_OpenWithKey", SshPort),
+        2 => Loc.GetFormat("Ssh_Open", SshPort),
+        3 => Loc.Get("Ssh_Failed"),
+        _ => Loc.Get("Ssh_Waiting"),
     };
 
     /// <summary>Display settings exist for VMs with the App Sandbox display driver.</summary>
@@ -177,7 +180,7 @@ public readonly record struct DiskChoice(int SnapIndex, int BranchIndex)
     public string Path(VmInfo vm)
     {
         var resolved = Resolve(vm);
-        string path = "Base";
+        string path = Loc.Get("Disk_Base");
         if (resolved.SnapshotOf(vm) is not null)
         {
             var chain = new List<string>();
@@ -185,8 +188,8 @@ public readonly record struct DiskChoice(int SnapIndex, int BranchIndex)
                 chain.Insert(0, vm.Snapshots[s].Name);
             path += " → " + string.Join(" → ", chain);
         }
-        if (resolved.BranchOf(vm) is { } branch) path += " → " + (branch.Name.Length > 0 ? branch.Name : "branch " + (resolved.BranchIndex + 1));
-        if (StartsNewBranch) path += " [new branch]";
+        if (resolved.BranchOf(vm) is { } branch) path += " → " + (branch.Name.Length > 0 ? branch.Name : Loc.GetFormat("Disk_BranchNumber", resolved.BranchIndex + 1));
+        if (StartsNewBranch) path += " " + Loc.Get("Disk_NewBranchSuffix");
         return path;
     }
 }

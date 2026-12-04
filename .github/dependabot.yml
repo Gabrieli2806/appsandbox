@@ -1,0 +1,23 @@
+version: 2
+updates:
+  - package-ecosystem: "nuget"
+    directories: ["/**"]
+    schedule: { interval: "weekly", day: "monday" }
+    open-pull-requests-limit: 5
+    ignore:
+      # Local folder feed: Dependabot cannot see it. Delete these two lines when the packages are on nuget.org.
+      - dependency-name: "G2806.*"
+    groups:
+      windows-platform:
+        patterns: ["Microsoft.Windows.SDK.BuildTools*", "Microsoft.Web.WebView2", "Microsoft.Graphics.Win2D"]
+        update-types: ["minor", "patch"]
+      g2806:
+        patterns: ["G2806.*"]
+      everything-else:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    # Majors arrive as single pull requests.
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule: { interval: "monthly" }

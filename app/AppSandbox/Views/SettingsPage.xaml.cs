@@ -1,4 +1,5 @@
 using System.Globalization;
+using G2806.Common.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -11,10 +12,21 @@ public sealed partial class SettingsPage : Page
     private bool _updating = true;
     private readonly DispatcherTimer _mcpPoll = new() { Interval = TimeSpan.FromSeconds(3) };
 
+    // What the About block shows last: Refresh runs on every host state change, and setting Options rebuilds it.
+    private (string Version, string Project, string Upstream)? _about;
+
     public SettingsPage()
     {
         InitializeComponent();
         BuildMcpRows();
+
+        // The enum names are exactly the strings shell.json has always stored.
+        Appearance.Changed += (theme, backdrop) =>
+        {
+            UiSettings.Current.Theme = theme.ToString();
+            UiSettings.Current.Backdrop = backdrop.ToString();
+            UiSettings.Current.Save();
+        };
 
         Loaded += (_, _) =>
         {
@@ -36,11 +48,8 @@ public sealed partial class SettingsPage : Page
     private void Refresh()
     {
         _updating = true;
-        var ui = UiSettings.Current;
         var host = S.Host;
 
-        Forms.SelectTag(ThemeCombo, ui.Theme);
-        Forms.SelectTag(BackdropCombo, ui.Backdrop);
         Forms.SelectTag(CloseCombo, host.CloseToTrayWithoutAsking ? "tray" : "ask");
         AutoUpdateToggle.IsOn = host.AutoUpdateGuestTools;
         TitleStatsToggle.IsOn = host.ViewerTitleStats;
@@ -54,10 +63,10 @@ public sealed partial class SettingsPage : Page
         ComputerRows.Children.Clear();
         foreach (var (label, value) in new[]
                  {
-                     ("Processors", host.HostCores > 0 ? host.HostCores + " cores" : "–"),
-                     ("Memory", host.HostRamMb > 0 ? VmInfo.RamLabel(host.HostRamMb) : "–"),
-                     ("GPUs", host.Gpus.Count > 0 ? string.Join("\n", host.Gpus.Select(gpu => gpu.Name)) : "–"),
-                     ("Free space in the default VM folder", host.FreeGb >= 0 ? host.FreeGb + " GB" : "–"),
+                     (Loc.Get("Label_Processors"), host.HostCores > 0 ? Loc.GetFormat("Unit_Cores", host.HostCores) : "–"),
+                     (Loc.Get("Label_Memory"), host.HostRamMb > 0 ? VmInfo.RamLabel(host.HostRamMb) : "–"),
+                     (Loc.Get("Label_Gpus"), host.Gpus.Count > 0 ? string.Join("\n", host.Gpus.Select(gpu => gpu.Name)) : "–"),
+                     (Loc.Get("Label_FreeSpaceDefault"), host.FreeGb >= 0 ? host.FreeGb + " GB" : "–"),
                  })
         {
             var grid = new Grid { ColumnSpacing = 16 };
@@ -73,17 +82,31 @@ public sealed partial class SettingsPage : Page
         // One folder holds both when VMs live in the app's data folder.
         bool same = host.DefaultDiskDirectory.Length > 0 &&
                     string.Equals(host.DefaultDiskDirectory.TrimEnd('\\'), host.DataDirectory.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
-        VmFolderTitle.Text = same ? "VM and app data folder" : "Default VM folder";
+        VmFolderTitle.Text = Loc.Get(same ? "Settings_VmAndDataFolder" : "Settings_DefaultVmFolder");
         VmFolderText.Text = host.DefaultDiskDirectory.Length > 0 ? host.DefaultDiskDirectory : "–";
         DataFolderCard.Visibility = same ? Visibility.Collapsed : Visibility.Visible;
         DataFolderText.Text = host.DataDirectory.Length > 0 ? host.DataDirectory : "–";
         LogFileText.Text = host.LogFile.Length > 0 ? host.LogFile : "–";
 
-        VersionText.Text = FormatVersion(host.AppVersion);
         string project = host.ProjectRepo, upstream = host.UpstreamRepo;
-        LicenseText.Text = project.Length > 0 && upstream.Length > 0 && !project.Equals(upstream, StringComparison.OrdinalIgnoreCase)
-            ? $"MIT License. {project} is a fork of {upstream} by James Stringer."
-            : "MIT License, by James Stringer and contributors.";
+        if (_about != (host.AppVersion, project, upstream))
+        {
+            _about = (host.AppVersion, project, upstream);
+            About.Options = new AboutOptions
+            {
+                AppName = "App Sandbox",
+                Tagline = Loc.Get("SettingsAboutDesc.Text"),
+                Logo = new("ms-appx:///Assets/Square44x44Logo.targetsize-256_altform-unplated.png"),
+                // The host's version (four parts), not the package's.
+                VersionText = FormatVersion(host.AppVersion),
+                // The licence line names the upstream author.
+                CreatedByText = project.Length > 0 && upstream.Length > 0 && !project.Equals(upstream, StringComparison.OrdinalIgnoreCase)
+                    ? Loc.GetFormat("Settings_LicenseFork", project, upstream)
+                    : Loc.Get("Settings_LicenseOwn"),
+                // The Folders section already shows the host's data and log paths.
+                LogsFolder = "",
+            };
+        }
         ProjectText.Text = project.Length > 0 ? "github.com/" + project : "–";
 
         _updating = false;
@@ -93,21 +116,12 @@ public sealed partial class SettingsPage : Page
     private static string FormatVersion(string version)
     {
         string[] parts = version.Split('.');
-        if (parts.Length != 4) return version.Length > 0 ? "Version " + version : "";
-        return $"Version {parts[0]}.{parts[1]}.{parts[2]}" + (parts[3] != "0" ? $" (build {parts[3]})" : "");
+        if (parts.Length != 4) return version.Length > 0 ? Loc.GetFormat("Settings_Version", version) : "";
+        string number = $"{parts[0]}.{parts[1]}.{parts[2]}";
+        return parts[3] != "0" ? Loc.GetFormat("Settings_VersionBuild", number, parts[3]) : Loc.GetFormat("Settings_Version", number);
     }
 
     // ---------------------------------------------------------------- Changes
-
-    private void Appearance_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (_updating) return;
-        var ui = UiSettings.Current;
-        ui.Theme = Forms.TagOf(ThemeCombo, ui.Theme);
-        ui.Backdrop = Forms.TagOf(BackdropCombo, ui.Backdrop);
-        ui.Save();
-        MainWindow.Current?.ApplyAppearance();
-    }
 
     private void Close_Changed(object sender, SelectionChangedEventArgs e)
     {
@@ -153,6 +167,7 @@ public sealed partial class SettingsPage : Page
     private void BuildMcpRows()
     {
         var readOnly = new ToggleSwitch { VerticalAlignment = VerticalAlignment.Center };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(readOnly, Loc.Get("Mcp_ReadOnly"));
         bool settingReadOnly = false;
         readOnly.Toggled += (_, _) =>
         {
@@ -164,8 +179,8 @@ public sealed partial class SettingsPage : Page
         readOnlyRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         readOnlyRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         readOnlyRow.Children.Add(Forms.Stack(0,
-            new TextBlock { Text = "Read-only" },
-            Forms.Caption("Agents can look (list VMs, screenshots, logs) but not start, change or delete anything.")));
+            new TextBlock { Text = Loc.Get("Mcp_ReadOnly") },
+            Forms.Caption(Loc.Get("Mcp_ReadOnlyDesc"))));
         Grid.SetColumn(readOnly, 1);
         readOnlyRow.Children.Add(readOnly);
 
@@ -180,12 +195,12 @@ public sealed partial class SettingsPage : Page
             SetEnabled = on => HostBridge.Send("setMcpEnabled", ("enabled", on)),
             Running = () => S.Mcp.Enabled && S.Mcp.Listening,
             // On but not listening yet, with nothing wrong: the host is still starting it.
-            Error = () => S.Mcp.Error.Length > 0 ? S.Mcp.Error : "still starting",
+            Error = () => S.Mcp.Error.Length > 0 ? S.Mcp.Error : Loc.Get("Mcp_StillStarting"),
             Client = () => S.Mcp.LastClient.Length > 0 ? S.Mcp.LastClient : null,
-            Activity = () => [.. S.Mcp.Activity.Select(call => (
+            Activity = () => S.Mcp.Activity.Select(call => (
                 DateTime.TryParseExact(call.Time, "HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at : DateTime.Now,
                 call.Vm.Length > 0 ? $"{call.Tool}  {call.Vm}" : call.Tool,
-                call.Ok))],
+                call.Ok)).ToArray(),
             Subscribe = handler =>
             {
                 void Changed()
@@ -198,7 +213,7 @@ public sealed partial class SettingsPage : Page
                 S.McpChanged += Changed;
                 return () => S.McpChanged -= Changed;
             },
-            Permissions = [readOnlyRow],
+            Permissions = new UIElement[] { readOnlyRow },
         }));
     }
 }

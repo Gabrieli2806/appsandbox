@@ -42,15 +42,15 @@
                         </StackPanel>
                     </Button>
                     <Button x:Name="SshButton" Style="{StaticResource IconButtonStyle}" Click="Ssh_Click" Visibility="Collapsed"
-                            AutomationProperties.Name="Open an SSH terminal">
+                            x:Uid="CardSshButton">
                         <FontIcon Glyph="&#xE756;" FontSize="16" />
                     </Button>
                     <Button x:Name="EditButton" Style="{StaticResource IconButtonStyle}" Click="Edit_Click"
-                            AutomationProperties.Name="Edit hardware" ToolTipService.ToolTip="Edit hardware (VM must be stopped)">
+                            x:Uid="CardEditButton">
                         <FontIcon Glyph="&#xE9E9;" FontSize="16" />
                     </Button>
                     <Button x:Name="MoreButton" Style="{StaticResource IconButtonStyle}" Click="More_Click"
-                            AutomationProperties.Name="More actions" ToolTipService.ToolTip="More actions">
+                            x:Uid="MoreActionsButton">
                         <FontIcon Glyph="&#xE712;" FontSize="16" />
                     </Button>
                 </StackPanel>

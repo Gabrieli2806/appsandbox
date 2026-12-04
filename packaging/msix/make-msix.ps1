@@ -6,10 +6,10 @@
 .DESCRIPTION
   -Stage is the folder with the native build: appsandbox_host.dll,
   appsandbox_core.dll, iso-patch.exe, resources\ and drivers\ (bin\Release
-  after building AppSandbox.sln). The script writes the identity and version
-  into app\AppSandbox\Package.appxmanifest for the build (and puts the file
-  back afterwards), builds the project with the .NET SDK, which makes the
-  package, and signs it.
+  after building AppSandbox.sln). The script writes the identity into
+  app\AppSandbox\Package.appxmanifest for the build (and puts the file back
+  afterwards), builds the project with the .NET SDK, which stamps the version
+  (G2806.Common) and makes the package, and signs it.
 
   Versions: -Version always has four parts. A test build passes
   Major.Minor.Patch.Build and the package gets exactly that. With -Store the
@@ -117,6 +117,13 @@ function Get-PeMachine([string] $path) {
 
 $Stage = (Resolve-Path $Stage).Path
 $project = Join-Path $repo 'app\AppSandbox\AppSandbox.csproj'
+
+# The shared build functions of the G2806 apps (Find-DotNet, Get-AppPackageInfo), from the restored package.
+$dotnetOnPath = (Get-Command dotnet -ErrorAction Stop).Source
+& $dotnetOnPath restore $project -v q | Out-Host
+if ($LASTEXITCODE -ne 0) { throw "dotnet restore failed ($LASTEXITCODE)" }
+$g2806Tools = (& $dotnetOnPath msbuild $project -getProperty:G2806ToolsDir | Out-String).Trim()
+Import-Module (Join-Path $g2806Tools 'G2806.Build.psm1') -Force
 $manifestPath = Join-Path $repo 'app\AppSandbox\Package.appxmanifest'
 $manifestBefore = [IO.File]::ReadAllText($manifestPath)
 $packages = Join-Path ([IO.Path]::GetTempPath()) ("asb-msix-" + [Guid]::NewGuid().ToString('N'))
@@ -136,7 +143,7 @@ try {
     [xml] $manifest = $manifestBefore
     $manifest.Package.Identity.Name = $Name
     $manifest.Package.Identity.Publisher = $Publisher
-    $manifest.Package.Identity.Version = $Version
+    # The version is stamped by the build (G2806PackageVersion = AsbAppVersion, G2806.Common).
     $manifest.Package.Properties.DisplayName = $DisplayName
     $manifest.Package.Properties.PublisherDisplayName = $PublisherDisplayName
     $manifest.Package.Applications.Application.VisualElements.DisplayName = $DisplayName
@@ -147,13 +154,17 @@ try {
     try { $manifest.Save($writer) } finally { $writer.Dispose() }
 
     # ---- Build: the .NET SDK compiles the app and makes the package ----
-    $dotnet = (Get-Command dotnet -ErrorAction Stop).Source
+    # G2806.Build.psm1 comes with the G2806.Common package (local feed ..\packages): restore first, then ask
+    # the project where its tools are. Find-DotNet refuses an SDK older than 11 (the app is net11.0).
+    $dotnet = Find-DotNet
     & $dotnet build $project -c Release -p:Platform=x64 -p:RuntimeIdentifier=win-x64 `
         -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:AppxBundle=Never `
         "-p:AsbStage=$Stage" "-p:AsbAppVersion=$Version" "-p:AppxPackageDir=$packages\" -v:minimal -nologo | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "dotnet build failed ($LASTEXITCODE)" }
     $built = Get-ChildItem -LiteralPath $packages -Recurse -Filter '*.msix' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (-not $built) { throw "The build made no .msix under $packages" }
+    $builtVersion = (Get-AppPackageInfo -Path $built.FullName).Version
+    if ($builtVersion -ne $Version) { throw "The package has version $builtVersion, not $Version (the build did not stamp the manifest)" }
 
     $msix = Join-Path $OutDir ("AppSandbox-{0}-{1}.msix" -f $Version, $Arch)
     Copy-Item -LiteralPath $built.FullName -Destination $msix -Force

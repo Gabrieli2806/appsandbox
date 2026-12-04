@@ -16,8 +16,8 @@ internal sealed partial class CreateVmDialog
     private readonly ContentDialog _dialog;
     private readonly ComboBox _os = new() { MinWidth = 260, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBox _name = new() { Text = "MyAppSandbox", Width = 260, HorizontalAlignment = HorizontalAlignment.Left, IsSpellCheckEnabled = false };
-    private readonly TextBox _image = new() { PlaceholderText = "Installer ISO", IsSpellCheckEnabled = false };
-    private readonly Button _browseImage = new() { Content = "Browse…" };
+    private readonly TextBox _image = new() { PlaceholderText = Loc.Get("Create_IsoPlaceholder"), IsSpellCheckEnabled = false };
+    private readonly Button _browseImage = new() { Content = Loc.Get("Common_Browse") };
     private readonly ComboBox _template = new() { MinWidth = 260 };
     private readonly Button _deleteTemplate = new() { Style = Forms.Res("IconButtonStyle"), Content = new FontIcon { Glyph = "", FontSize = 14 } };
     private readonly Grid _templateRow;
@@ -32,11 +32,11 @@ internal sealed partial class CreateVmDialog
     private readonly StackPanel _networkHost = new() { Orientation = Orientation.Horizontal, Spacing = 10 };
     private readonly ComboBox _adapter = new() { MinWidth = 220 };
     private readonly TextBox _user = new() { Text = "user", Width = 260, HorizontalAlignment = HorizontalAlignment.Left, IsSpellCheckEnabled = false };
-    private readonly PasswordBox _password = new() { PlaceholderText = "Choose a password", Width = 260, HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly PasswordBox _confirm = new() { PlaceholderText = "Type it again", Width = 260, HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly CheckBox _testMode = new() { Content = "Test mode" };
-    private readonly CheckBox _ssh = new() { Content = "SSH server" };
-    private readonly CheckBox _sshKey = new() { Content = "Deploy SSH key", IsEnabled = false };
+    private readonly PasswordBox _password = new() { PlaceholderText = Loc.Get("Create_PasswordPlaceholder"), Width = 260, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly PasswordBox _confirm = new() { PlaceholderText = Loc.Get("Create_ConfirmPlaceholder"), Width = 260, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly CheckBox _testMode = new() { Content = Loc.Get("Create_TestMode") };
+    private readonly CheckBox _ssh = new() { Content = Loc.Get("Create_SshServer") };
+    private readonly CheckBox _sshKey = new() { Content = Loc.Get("Create_SshKey"), IsEnabled = false };
     private readonly StackPanel _accountRows;
     private readonly TextBlock _manualNote;
     private readonly TextBlock _hint = new() { TextWrapping = TextWrapping.Wrap, MinHeight = 20 };
@@ -67,18 +67,18 @@ internal sealed partial class CreateVmDialog
         _cores = Forms.Number(Math.Max(1, Math.Min(host.HostCores / 2, 8)), 1);
 
         _os.Items.Add(new ComboBoxItem { Content = "Windows 11", Tag = "Windows" });
-        _os.Items.Add(new ComboBoxItem { Content = "Other (manual install)", Tag = "Other" });
+        _os.Items.Add(new ComboBoxItem { Content = Loc.Get("Create_OsOther"), Tag = "Other" });
         _os.SelectedIndex = 0;
 
         _diskFolder.Text = host.DefaultDiskDirectory;
-        _adapter.Items.Add(new ComboBoxItem { Content = "(Auto)", Tag = "" });
+        _adapter.Items.Add(new ComboBoxItem { Content = Loc.Get("Create_AdapterAuto"), Tag = "" });
         foreach (string adapter in S.Adapters) _adapter.Items.Add(new ComboBoxItem { Content = adapter, Tag = adapter });
         _adapter.SelectedIndex = Math.Clamp(S.DefaultAdapter, 0, _adapter.Items.Count - 1);
 
-        ToolTipService.SetToolTip(_testMode, "Disable Secure Boot and enable test-signing (required to load the test-signed guest drivers)");
-        ToolTipService.SetToolTip(_ssh, "Exposes the VM's sshd on a port of this PC only");
-        ToolTipService.SetToolTip(_sshKey, "Deploy the App Sandbox SSH public key so you can connect with key auth (requires SSH server)");
-        ToolTipService.SetToolTip(_deleteTemplate, "Delete the selected template");
+        ToolTipService.SetToolTip(_testMode, Loc.Get("Create_TestModeTip"));
+        ToolTipService.SetToolTip(_ssh, Loc.Get("Create_SshServerTip"));
+        ToolTipService.SetToolTip(_sshKey, Loc.Get("Create_SshKeyTip"));
+        ToolTipService.SetToolTip(_deleteTemplate, Loc.Get("Create_DeleteTemplateTip"));
 
         // Installer: an ISO, or (Windows) a template built earlier.
         var imageLine = new Grid { ColumnSpacing = 8 };
@@ -88,41 +88,41 @@ internal sealed partial class CreateVmDialog
         Grid.SetColumn(_browseImage, 1);
         imageLine.Children.Add(_browseImage);
 
-        _templateRow = Forms.Row("Or a template", Forms.Line(_template, _deleteTemplate));
+        _templateRow = Forms.Row(Loc.Get("Create_TemplateLabel"), Forms.Line(_template, _deleteTemplate));
 
         var folderLine = new Grid { ColumnSpacing = 8 };
         folderLine.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         folderLine.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var browseFolder = new Button { Content = "Browse…" };
+        var browseFolder = new Button { Content = Loc.Get("Common_Browse") };
         browseFolder.Click += (_, _) => HostBridge.Send("browseDiskDirectory", ("path", _diskFolder.Text.Trim()));
         folderLine.Children.Add(_diskFolder);
         Grid.SetColumn(browseFolder, 1);
         folderLine.Children.Add(browseFolder);
 
-        _gpuRow = Forms.Row("GPU", _gpu);
+        _gpuRow = Forms.Row(Loc.Get("Label_Gpu"), _gpu);
         _networkHost.Children.Add(_network);
         _networkHost.Children.Add(_adapter);
 
         _accountRows = Forms.Stack(14,
-            Forms.Row("Username", _user),
-            Forms.Row("Password", _password, _confirm,
-                Forms.Caption("The administrator account in the VM. You sign in with it, and SSH uses it when you turn SSH on.")),
-            Forms.Row("Options", Forms.Line(_testMode, _ssh, _sshKey)));
+            Forms.Row(Loc.Get("Create_UserLabel"), _user),
+            Forms.Row(Loc.Get("Create_PasswordLabel"), _password, _confirm,
+                Forms.Caption(Loc.Get("Create_AccountHelp"))),
+            Forms.Row(Loc.Get("Create_OptionsLabel"), Forms.Line(_testMode, _ssh, _sshKey)));
 
-        _manualNote = Forms.Caption("Manual install: App Sandbox boots the ISO into an empty disk and opens the VM's console; you install the system yourself. There is no GPU acceleration, shared clipboard, audio or SSH, and the ISO stays attached until you remove it from the VM's menu.");
+        _manualNote = Forms.Caption(Loc.Get("Create_ManualNote"));
 
         var form = Forms.Stack(14,
-            Forms.Row("Operating system", _os),
-            Forms.Row("VM name", _name),
-            Forms.Row("Installer image", imageLine),
+            Forms.Row(Loc.Get("Create_OsLabel"), _os),
+            Forms.Row(Loc.Get("Create_NameLabel"), _name),
+            Forms.Row(Loc.Get("Create_ImageLabel"), imageLine),
             _templateRow,
-            Forms.Row("Disk size", Forms.Line(_disk, new TextBlock { Text = "GB" })),
-            Forms.Row("Disk location", folderLine, _diskInfo,
-                Forms.Caption("An existing folder. Disks are stored in a subfolder named after the VM.")),
-            Forms.Row("Memory", Forms.Line(_ram, new TextBlock { Text = "MB" }), Forms.Caption($"Host: {host.HostRamMb} MB | VMs using: {host.VmRamMb} MB")),
-            Forms.Row("Processors", _cores, Forms.Caption($"Host: {host.HostCores} cores | VMs using: {host.VmCores}")),
+            Forms.Row(Loc.Get("Create_DiskSizeLabel"), Forms.Line(_disk, new TextBlock { Text = "GB" })),
+            Forms.Row(Loc.Get("Create_DiskFolderLabel"), folderLine, _diskInfo,
+                Forms.Caption(Loc.Get("Create_DiskFolderHelp"))),
+            Forms.Row(Loc.Get("Label_Memory"), Forms.Line(_ram, new TextBlock { Text = "MB" }), Forms.Caption(Loc.GetFormat("Create_RamHost", host.HostRamMb, host.VmRamMb))),
+            Forms.Row(Loc.Get("Label_Processors"), _cores, Forms.Caption(Loc.GetFormat("Create_CoresHost", host.HostCores, host.VmCores))),
             _gpuRow,
-            Forms.Row("Network", _networkHost),
+            Forms.Row(Loc.Get("Label_Network"), _networkHost),
             _accountRows,
             _manualNote);
         form.Width = 560;
@@ -136,11 +136,11 @@ internal sealed partial class CreateVmDialog
 
         _dialog = new ContentDialog
         {
-            Title = "New virtual machine",
+            Title = Loc.Get("Create_Title"),
             Content = body,
-            PrimaryButtonText = "Create VM",
-            SecondaryButtonText = "Build template",
-            CloseButtonText = "Cancel",
+            PrimaryButtonText = Loc.Get("Create_CreateVm"),
+            SecondaryButtonText = Loc.Get("Create_BuildTemplate"),
+            CloseButtonText = Loc.Get("Common_Cancel"),
             // No default button: Enter in a number box would create the VM
             // with the number that was there before the one being typed.
             DefaultButton = ContentDialogButton.None,
@@ -248,7 +248,7 @@ internal sealed partial class CreateVmDialog
         _gpuRow.Visibility = other ? Visibility.Collapsed : Visibility.Visible;
         _accountRows.Visibility = other ? Visibility.Collapsed : Visibility.Visible;
         _manualNote.Visibility = other ? Visibility.Visible : Visibility.Collapsed;
-        _dialog.SecondaryButtonText = other ? "" : "Build template";
+        _dialog.SecondaryButtonText = other ? "" : Loc.Get("Create_BuildTemplate");
         if (other) _template.SelectedIndex = 0;
 
         // NAT needs the guest agent to set the address: a manual install gets
@@ -276,7 +276,7 @@ internal sealed partial class CreateVmDialog
         try
         {
             _template.Items.Clear();
-            _template.Items.Add(new ComboBoxItem { Content = templates.Count == 0 ? "(None)" : $"(None — {templates.Count} available)", Tag = "" });
+            _template.Items.Add(new ComboBoxItem { Content = templates.Count == 0 ? Loc.Get("Create_TemplateNone") : Loc.GetFormat("Create_TemplateNoneCount", templates.Count), Tag = "" });
             foreach (var template in templates) _template.Items.Add(new ComboBoxItem { Content = template.Name, Tag = template.Name });
             _template.SelectedIndex = 0;
             if (selected.Length > 0) Forms.SelectTag(_template, selected);
@@ -293,9 +293,9 @@ internal sealed partial class CreateVmDialog
     private void BuildDeleteTemplateFlyout()
     {
         var text = new TextBlock { TextWrapping = TextWrapping.Wrap, MaxWidth = 280 };
-        var confirm = new Button { Content = "Delete", HorizontalAlignment = HorizontalAlignment.Right };
+        var confirm = new Button { Content = Loc.Get("Common_Delete"), HorizontalAlignment = HorizontalAlignment.Right };
         var flyout = new Flyout { Content = Forms.Stack(12, text, confirm) };
-        flyout.Opening += (_, _) => text.Text = $"Delete template \"{Forms.TagOf(_template, "")}\"?\n\nIts disk image is deleted permanently.";
+        flyout.Opening += (_, _) => text.Text = Loc.GetFormat("Create_DeleteTemplateConfirm", Forms.TagOf(_template, ""));
         confirm.Click += (_, _) =>
         {
             string name = Forms.TagOf(_template, "");
@@ -331,8 +331,8 @@ internal sealed partial class CreateVmDialog
     private void ShowDiskInfo()
     {
         bool known = _diskSpace is { } space && space.Path == DiskFolder;
-        string free = _diskPending && !known ? "Checking…" : known ? (_diskSpace!.Value.FreeGb >= 0 ? _diskSpace.Value.FreeGb + " GB" : "unavailable") : "–";
-        _diskInfo.Text = $"Free: {free} | VMs allocated: {S.Host.VmHddGb} GB";
+        string free = _diskPending && !known ? Loc.Get("Create_Checking") : known ? (_diskSpace!.Value.FreeGb >= 0 ? _diskSpace.Value.FreeGb + " GB" : Loc.Get("Create_Unavailable")) : "–";
+        _diskInfo.Text = Loc.GetFormat("Create_DiskInfo", free, S.Host.VmHddGb);
     }
 
     // ---------------------------------------------------------------- Validation
@@ -353,43 +353,43 @@ internal sealed partial class CreateVmDialog
     private static string? ValidateDiskFolder(string path)
     {
         if (path.Length == 0) return null;   // empty = the default folder
-        if (path.Any(c => c < 0x20 || c == 0x7f)) return "Disk folder cannot contain control characters.";
-        if (!AbsolutePath().IsMatch(path)) return "Disk folder must be an absolute path.";
-        if (path.IndexOfAny(['"', '<', '>', '|', '?', '*']) >= 0 || path[2..].Contains(':')) return "Disk folder contains invalid characters.";
+        if (path.Any(c => c < 0x20 || c == 0x7f)) return Loc.Get("Err_FolderControl");
+        if (!AbsolutePath().IsMatch(path)) return Loc.Get("Err_FolderAbsolute");
+        if (path.IndexOfAny(['"', '<', '>', '|', '?', '*']) >= 0 || path[2..].Contains(':')) return Loc.Get("Err_FolderInvalid");
         return null;
     }
 
     private string? ValidateName(string name)
     {
-        if (name.Length == 0) return "VM name is required.";
-        if (IsOther) { if (name.Length > 63) return "VM name cannot exceed 63 characters."; }
-        else if (name.Length > 15) return "VM name cannot exceed 15 characters (NetBIOS limit).";
-        if (NotNameCharacter().IsMatch(name)) return "VM name can only contain letters, digits, and hyphens.";
-        if (OnlyDigits().IsMatch(name)) return "VM name cannot be only digits.";
-        if (name.StartsWith('-') || name.EndsWith('-')) return "VM name cannot start or end with a hyphen.";
-        if (S.Vms.Any(vm => vm.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return "A VM with this name already exists.";
-        if (S.Templates.Any(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return "A template with this name already exists.";
+        if (name.Length == 0) return Loc.Get("Err_NameRequired");
+        if (IsOther) { if (name.Length > 63) return Loc.Get("Err_NameTooLongOther"); }
+        else if (name.Length > 15) return Loc.Get("Err_NameTooLong");
+        if (NotNameCharacter().IsMatch(name)) return Loc.Get("Err_NameCharacters");
+        if (OnlyDigits().IsMatch(name)) return Loc.Get("Err_NameDigits");
+        if (name.StartsWith('-') || name.EndsWith('-')) return Loc.Get("Err_NameHyphen");
+        if (S.Vms.Any(vm => vm.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return Loc.Get("Err_NameVmExists");
+        if (S.Templates.Any(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return Loc.Get("Err_NameTemplateExists");
         return null;
     }
 
     private string? ValidateUser(string name, bool template)
     {
-        if (name.Length == 0) return "Username is required.";
-        if (name.Length > 20) return "Username cannot exceed 20 characters.";
-        if (BadUserCharacter().IsMatch(name)) return "Username contains invalid characters.";
-        if (OnlyDotsOrSpaces().IsMatch(name)) return "Username cannot be only dots or spaces.";
-        if (name.EndsWith('.')) return "Username cannot end with a period.";
-        if (ReservedUsers.Contains(name.ToUpperInvariant())) return "Username is a reserved name.";
+        if (name.Length == 0) return Loc.Get("Err_UserRequired");
+        if (name.Length > 20) return Loc.Get("Err_UserTooLong");
+        if (BadUserCharacter().IsMatch(name)) return Loc.Get("Err_UserCharacters");
+        if (OnlyDotsOrSpaces().IsMatch(name)) return Loc.Get("Err_UserDots");
+        if (name.EndsWith('.')) return Loc.Get("Err_UserPeriod");
+        if (ReservedUsers.Contains(name.ToUpperInvariant())) return Loc.Get("Err_UserReserved");
         if (!template && name.Equals(_name.Text.Trim(), StringComparison.OrdinalIgnoreCase))
-            return "Username cannot match the VM name (Windows computer name).";
+            return Loc.Get("Err_UserMatchesName");
         return null;
     }
 
     private static string? ValidatePassword(string password)
     {
-        if (password.Length == 0) return "Choose a password for the VM’s administrator account.";
-        if (password.Contains('\0')) return "Password cannot contain NUL characters.";
-        if (password.Length > 127) return "Password is too long (max 127 characters for Windows).";
+        if (password.Length == 0) return Loc.Get("Err_PasswordRequired");
+        if (password.Contains('\0')) return Loc.Get("Err_PasswordNul");
+        if (password.Length > 127) return Loc.Get("Err_PasswordTooLong");
         return null;
     }
 
@@ -397,32 +397,32 @@ internal sealed partial class CreateVmDialog
     private string? Problem(bool template)
     {
         bool hasTemplate = !IsOther && _template.SelectedIndex > 0;
-        if (template && IsOther) return "Manual-install VMs cannot be templates.";
-        if (template && hasTemplate) return "Select an OS image to build a new template.";
+        if (template && IsOther) return Loc.Get("Err_ManualTemplate");
+        if (template && hasTemplate) return Loc.Get("Err_TemplateNeedsImage");
 
         if (ValidateName(_name.Text.Trim()) is { } nameError) return nameError;
 
         bool hasImage = _image.Text.Trim().Length > 0;
         if (!hasImage && (template || !hasTemplate))
             return !IsOther && !template
-                ? "Choose an installer ISO (Browse…) or a template to continue."
-                : "Choose an installer ISO (Browse…) to continue.";
+                ? Loc.Get("Err_ImageOrTemplate")
+                : Loc.Get("Err_Image");
 
         if (ValidateDiskFolder(_diskFolder.Text.Trim()) is { } folderError) return folderError;
-        if (Forms.Whole(_disk) is not >= 1) return "Disk size must be a whole number of at least 1 GB.";
-        if (Forms.Whole(_ram) is not { } ram || ram < 512 || ram % 2 != 0) return "Memory must be an even number of at least 512 MB.";
-        if (Forms.Whole(_cores) is not >= 1) return "Processors must be a whole number of at least 1.";
+        if (Forms.Whole(_disk) is not >= 1) return Loc.Get("Err_DiskSize");
+        if (Forms.Whole(_ram) is not { } ram || ram < 512 || ram % 2 != 0) return Loc.Get("Err_Memory");
+        if (Forms.Whole(_cores) is not >= 1) return Loc.Get("Err_Processors");
 
         bool diskKnown = _diskSpace is { } space && space.Path == DiskFolder;
-        if (diskKnown && _diskSpace!.Value.FreeGb < 0) return "The disk location is unavailable. Choose another one.";
-        if (_diskPending && !diskKnown) return "Checking the disk location…";
+        if (diskKnown && _diskSpace!.Value.FreeGb < 0) return Loc.Get("Err_FolderUnavailable");
+        if (_diskPending && !diskKnown) return Loc.Get("Err_FolderChecking");
 
         if (!IsOther)
         {
             if (ValidateUser(_user.Text.Trim(), template) is { } userError) return userError;
             if (ValidatePassword(_password.Password) is { } passwordError) return passwordError;
             if (_password.Password != _confirm.Password)
-                return _confirm.Password.Length > 0 ? "The passwords don’t match." : "Type the password again in Confirm.";
+                return _confirm.Password.Length > 0 ? Loc.Get("Err_PasswordMismatch") : Loc.Get("Err_PasswordConfirm");
         }
         return null;
     }
@@ -434,7 +434,7 @@ internal sealed partial class CreateVmDialog
 
         _dialog.IsPrimaryButtonEnabled = usable && create is null;
         _dialog.IsSecondaryButtonEnabled = usable && build is null;
-        _dialog.PrimaryButtonText = _pending ? "Creating…" : "Create VM";
+        _dialog.PrimaryButtonText = Loc.Get(_pending ? "Create_Creating" : "Create_CreateVm");
 
         // What the host said about the last try stays until the form changes.
         bool hostError = _hostError.Length > 0;
@@ -495,7 +495,7 @@ internal sealed partial class CreateVmDialog
             return;
         }
 
-        _hostError = message.Length > 0 ? message : "The VM could not be created. Details are in Activity.";
+        _hostError = message.Length > 0 ? message : Loc.Get("Create_Failed");
         Validate();
     }
 }

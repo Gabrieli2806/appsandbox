@@ -4045,6 +4045,20 @@ static BOOL loopback_origin(const char *origin, size_t n)
     return loopback_host(origin + skip, end - skip);
 }
 
+/* TRUE when the connection came from this computer: 127.0.0.0/8, ::1 or the
+   IPv4-mapped form of 127.0.0.0/8. */
+static BOOL loopback_peer(const SOCKADDR *remote)
+{
+    if (!remote) return FALSE;
+    if (remote->sa_family == AF_INET)
+        return ((const SOCKADDR_IN *)remote)->sin_addr.S_un.S_un_b.s_b1 == 127;
+    if (remote->sa_family == AF_INET6) {
+        const IN6_ADDR *a = &((const SOCKADDR_IN6 *)remote)->sin6_addr;
+        return IN6_IS_ADDR_LOOPBACK(a) || (IN6_IS_ADDR_V4MAPPED(a) && a->u.Byte[12] == 127);
+    }
+    return FALSE;
+}
+
 BOOL mcp_owns_request(const void *request)
 {
     const HTTP_REQUEST *req = (const HTTP_REQUEST *)request;
@@ -4094,6 +4108,14 @@ void mcp_handle_http(const void *request)
     USHORT i;
 
     mcp_init();
+    /* Other computers and VM guests must not reach this server: http.sys
+       hands a request with "Host: localhost" to the localhost registration
+       on every local address, so the Host check alone does not keep the
+       network out. Only a connection from this computer is answered. */
+    if (!loopback_peer(req->Address.pRemoteAddress)) {
+        http_refuse(req->RequestId, 403, "Forbidden", "connections from other computers are not accepted", NULL);
+        return;
+    }
     /* Web pages must not reach this server: a page can make the browser send
        requests to 127.0.0.1, but it cannot fake Host (DNS rebinding) or
        Origin, and it cannot send application/json without a preflight. */

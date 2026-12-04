@@ -38,14 +38,14 @@
             <Button Style="{StaticResource TrayMenuItemStyle}" Click="Open_Click">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                     <FontIcon Glyph="&#xE8A7;" FontSize="16" />
-                    <TextBlock Text="Open App Sandbox" Grid.Column="1" VerticalAlignment="Center" />
+                    <TextBlock x:Uid="TrayOpen" Grid.Column="1" VerticalAlignment="Center" />
                 </Grid>
             </Button>
 
             <Button Style="{StaticResource TrayMenuItemStyle}" Click="Settings_Click">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                     <FontIcon Glyph="&#xE713;" FontSize="16" />
-                    <TextBlock Text="Settings" Grid.Column="1" VerticalAlignment="Center" />
+                    <TextBlock x:Uid="TraySettings" Grid.Column="1" VerticalAlignment="Center" />
                 </Grid>
             </Button>
 
@@ -54,7 +54,7 @@
             <Button Style="{StaticResource TrayMenuItemStyle}" Click="Exit_Click">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                     <FontIcon Glyph="&#xE7E8;" FontSize="16" />
-                    <TextBlock Text="Quit App Sandbox" Grid.Column="1" VerticalAlignment="Center" />
+                    <TextBlock x:Uid="TrayQuit" Grid.Column="1" VerticalAlignment="Center" />
                 </Grid>
             </Button>
         </StackPanel>

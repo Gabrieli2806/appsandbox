@@ -6,10 +6,8 @@
 
     <Grid x:Name="Root" RowDefinitions="Auto,*">
         <TitleBar x:Name="AppTitleBar"
-                  Title="App Sandbox"
-                  IsBackButtonVisible="False"
-                  IsPaneToggleButtonVisible="True"
-                  PaneToggleRequested="TitleBar_PaneToggleRequested">
+                  x:Uid="AppTitleBar"
+                  IsBackButtonVisible="False">
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="ms-appx:///Assets/Square44x44Logo.targetsize-32_altform-unplated.png" />
             </TitleBar.IconSource>
@@ -31,15 +29,11 @@
         <NavigationView x:Name="NavView"
                         Grid.Row="1"
                         IsBackButtonVisible="Collapsed"
-                        IsPaneToggleButtonVisible="False"
                         IsSettingsVisible="True"
-                        PaneDisplayMode="Auto"
-                        CompactModeThresholdWidth="701"
-                        ExpandedModeThresholdWidth="701"
                         SelectionChanged="NavView_SelectionChanged"
                         ItemInvoked="NavView_ItemInvoked">
             <NavigationView.MenuItems>
-                <NavigationViewItem Content="Virtual machines" Tag="library">
+                <NavigationViewItem x:Uid="NavLibrary" Tag="library">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE7F4;" />
                     </NavigationViewItem.Icon>
@@ -47,7 +41,7 @@
                         <InfoBadge x:Name="VmCountBadge" Visibility="Collapsed" />
                     </NavigationViewItem.InfoBadge>
                 </NavigationViewItem>
-                <NavigationViewItem Content="Activity" Tag="activity">
+                <NavigationViewItem x:Uid="NavActivity" Tag="activity">
                     <NavigationViewItem.Icon>
                         <FontIcon Glyph="&#xE9D9;" />
                     </NavigationViewItem.Icon>
@@ -62,29 +56,29 @@
                         Padding="12"
                         Style="{StaticResource CardStyle}">
                     <StackPanel Spacing="8">
-                        <TextBlock Text="In use by running VMs"
+                        <TextBlock x:Uid="HostCardTitle"
                                    Style="{StaticResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <StackPanel Spacing="3">
                             <Grid ColumnDefinitions="*,Auto">
-                                <TextBlock Text="Processors" Style="{StaticResource CaptionTextBlockStyle}" />
+                                <TextBlock x:Uid="HostCpuLabel" Style="{StaticResource CaptionTextBlockStyle}" />
                                 <TextBlock x:Name="HostCpuText" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </Grid>
                             <ProgressBar x:Name="HostCpuBar" Maximum="1" />
                         </StackPanel>
                         <StackPanel Spacing="3">
                             <Grid ColumnDefinitions="*,Auto">
-                                <TextBlock Text="Memory" Style="{StaticResource CaptionTextBlockStyle}" />
+                                <TextBlock x:Uid="HostRamLabel" Style="{StaticResource CaptionTextBlockStyle}" />
                                 <TextBlock x:Name="HostRamText" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </Grid>
                             <ProgressBar x:Name="HostRamBar" Maximum="1" />
                         </StackPanel>
                         <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Text="Free disk" Style="{StaticResource CaptionTextBlockStyle}" />
+                            <TextBlock x:Uid="HostDiskLabel" Style="{StaticResource CaptionTextBlockStyle}" />
                             <TextBlock x:Name="HostDiskText" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </Grid>
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                            <TextBlock Text="GPU" Style="{StaticResource CaptionTextBlockStyle}" />
+                            <TextBlock x:Uid="HostGpuLabel" Style="{StaticResource CaptionTextBlockStyle}" />
                             <TextBlock x:Name="HostGpuText" Grid.Column="1" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"
                                        Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </Grid>
@@ -100,7 +94,7 @@
                          IsClosable="False"
                          Severity="Informational">
                     <InfoBar.ActionButton>
-                        <Button x:Name="ExitCancelButton" Content="Don't exit" Click="ExitCancel_Click" />
+                        <Button x:Name="ExitCancelButton" x:Uid="ExitCancelButton" Click="ExitCancel_Click" />
                     </InfoBar.ActionButton>
                 </InfoBar>
 
