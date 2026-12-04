@@ -3243,6 +3243,19 @@ static void CALLBACK ui_log_callback(const wchar_t *message, void *user_data)
     }
 }
 
+/* USB devices connected to a VM that stopped go back to this PC. */
+static void usb_follow_vms(void)
+{
+    char ips[ASB_MAX_VMS][32];
+    int n = 0, i, count = asb_vm_count();
+    for (i = 0; i < count && n < ASB_MAX_VMS; i++) {
+        VmInstance *v = asb_vm_instance(asb_vm_get(i));
+        if (v && v->running && v->nat_ip[0])
+            strncpy_s(ips[n++], sizeof(ips[0]), v->nat_ip, _TRUNCATE);
+    }
+    vm_usb_vms_changed((const char (*)[32])ips, n);
+}
+
 static void ui_core_event(const CoreVmEvent *event, void *context)
 {
     (void)context;
@@ -3446,6 +3459,9 @@ static LRESULT main_wnd_proc_handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         /* wp FALSE: the sign-out or restart was cancelled; App Sandbox stays.
            wp TRUE: the session ends now with whatever still runs. */
         if (!wp && g_exit_for_session) exit_cancel(hwnd);
+        /* The session ends now: what is still shared goes back to this PC
+           (what there is no time for is finished at the next start). */
+        if (wp) vm_usb_release_all();
         return 0;
 
     case WM_CORE_CHANGED:
@@ -3454,6 +3470,7 @@ static LRESULT main_wnd_proc_handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (g_core_starting) return 0;
         if (g_command_depth || asb_api_busy()) return 0;
         reconcile_displays();
+        usb_follow_vms();
         send_vm_list();
         send_templates();
         return 0;
@@ -3617,6 +3634,7 @@ static LRESULT main_wnd_proc_handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         g_prereq_ok = TRUE;
+        vm_usb_startup();   /* devices the last run left shared go back to this PC */
         if (!asb_api_start(g_hInstance, g_hwnd_main))
             ui_alert(L"warning", L"Local API not available", L"The local API could not start. See headless.log for details.");
         send_full_state();

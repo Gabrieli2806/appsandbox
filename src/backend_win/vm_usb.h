@@ -18,6 +18,12 @@
  * the device) and re-plugs it by cycling its hub port, which no program can
  * veto; see attach_forced. Storage devices are never taken that way.
  *
+ * A forced device does not go back to this PC by itself: usbipd keeps its
+ * own driver on it until it is unbound, across restarts of the PC. So every
+ * device this app binds is written to a file, and is unbound when its VM
+ * stops, when the app exits, when Windows ends the session and, for what was
+ * left over, when the app next starts.
+ *
  * vm_usb_list is quick (one usbipd.exe run, about 60 ms). The attach, detach
  * and setup calls block for seconds: call them from a worker thread.
  */
@@ -71,6 +77,19 @@ BOOL vm_usb_setup(const AsbGuestTarget *vm, wchar_t *msg, size_t msg_chars);
 
 /* Stop sharing every device this app shared (the app is closing). */
 void vm_usb_release_all(void);
+
+/* The set of running VMs changed. running_ips are the NAT addresses of the
+   VMs that run now. A device this app shared goes back to this PC when no
+   client holds it or when the VM that held it is not running any more (a VM
+   that was powered off never tells usbipd). Returns at once: the work is
+   done on its own thread. */
+void vm_usb_vms_changed(const char running_ips[][32], int count);
+
+/* Once, when the app starts: devices a previous run left shared (the PC was
+   shut down or the app ended while a VM had them) go back to this PC. They
+   are remembered in %ProgramData%\AppSandbox\usb\shared.txt. Returns at
+   once. */
+void vm_usb_startup(void);
 
 /* What vm_usb_setup installs, for the question asked before it. */
 #define VM_USB_HOST_PRODUCT   L"usbipd-win 5.3.0"

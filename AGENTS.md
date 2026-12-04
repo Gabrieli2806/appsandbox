@@ -277,10 +277,20 @@ and confirms:
   controller receiver, RGB tools), `attach_forced` binds with `--force` and
   re-plugs the device by cycling its hub port (`IOCTL_USB_HUB_CYCLE_PORT`),
   which cannot be vetoed; never for storage (`is_storage`). Detach =
-  `usbipd unbind`, which also takes the device from the guest. A device is only shared while a VM has it: devices this app bound
-  that no client holds are unbound when the list is next read
-  (`release_idle`) and all of them when the app exits
-  (`vm_usb_release_all`). Needs the VM on the NAT network.
+  `usbipd unbind`, which also takes the device from the guest. Needs the VM
+  on the NAT network.
+- Giving devices back. A forced device keeps usbipd's driver until it is
+  unbound, across restarts of the PC, so nothing may stay bound. Every bind
+  is written to `%ProgramData%\AppSandbox\usb\shared.txt` (instance ids)
+  before it is made, and the device is unbound: when its VM stops
+  (`usb_follow_vms` in `ui.c` on every core change → `vm_usb_vms_changed`:
+  not attached, or attached to a VM that no longer runs); when the list is
+  read (`release_idle`); when the app exits or Windows ends the session
+  (`vm_usb_release_all`); and, for what a run left behind (PC shut down,
+  crash), when the app next starts (`vm_usb_startup`, by usbipd's GUID).
+- Dialogs of the VM window are `idd_dialog` (`vm_display_idd.c`): a WinUI
+  ContentDialog drawn by `tbp_paint_dialog`, modal with its own message
+  loop. Use it instead of `MessageBoxW` for anything new in that window.
 - Setup (`vm_usb_setup`): the installers come from their GitHub release by
   exact version; SHA-256 and Authenticode are checked and the file is held
   open without write/delete sharing until the installer ends. To move to a
@@ -293,7 +303,9 @@ and confirms:
   By hand with the same commands, elevated: a microphone, and a Steam
   Controller receiver through the forced bind and port cycle, appeared in
   the guest and went back to the PC. The owner used the menu in the real
-  window. Not yet checked in the app itself: the forced path.
+  window, including the forced path. The owner's receiver once stayed
+  forced-bound after the PC was shut down with it in the VM; that is what
+  the file and the start-up clean-up are for.
 - Not done: MCP tools for it, a list in the shell's VM page, remembering
   devices to reconnect at VM start, VMs on other network modes.
 

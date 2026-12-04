@@ -505,12 +505,14 @@ static const wchar_t *IDD_TOOLBAR_CLASS = L"AppSandboxIddToolbar";
 static const wchar_t *IDD_FLYOUT_CLASS = L"AppSandboxIddFlyout";
 static LRESULT CALLBACK idd_toolbar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 static LRESULT CALLBACK idd_flyout_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+static LRESULT CALLBACK idd_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 static void tb_refresh(VmDisplayIdd *d);
 static void tb_show(VmDisplayIdd *d, UINT linger_ms);
 static void tb_hide(VmDisplayIdd *d);
 static void tb_position(VmDisplayIdd *d);
 static void tb_on_timer(VmDisplayIdd *d);
 static const wchar_t *IDD_LOG_CLASS     = L"AppSandboxIddLog";
+static const wchar_t *IDD_DIALOG_CLASS  = L"AppSandboxIddDialog";
 
 /* System menu command IDs — must be < 0xF000 and have low 4 bits clear */
 #define IDM_AUDIO_MUTE     0x1000
@@ -702,6 +704,16 @@ static void ensure_idd_class(HINSTANCE hInst)
     wc.hCursor       = LoadCursorW(NULL, IDC_ARROW);
     wc.hbrBackground = NULL;
     wc.lpszClassName = IDD_FLYOUT_CLASS;
+    RegisterClassExW(&wc);
+
+    /* Dialogs (idd_dialog). */
+    ZeroMemory(&wc, sizeof(wc));
+    wc.cbSize        = sizeof(wc);
+    wc.lpfnWndProc   = idd_dialog_proc;
+    wc.hInstance     = hInst;
+    wc.hCursor       = LoadCursorW(NULL, IDC_ARROW);
+    wc.hbrBackground = NULL;
+    wc.lpszClassName = IDD_DIALOG_CLASS;
     RegisterClassExW(&wc);
 
     /* Floating toolbar — drawn by vm_toolbar_paint.cpp, never takes focus. */
@@ -2070,6 +2082,168 @@ static int tb_hit(VmDisplayIdd *d, int x, int y)
 /* Show a menu under an item and run the chosen command like the title-bar
    menu would. */
 /* ==================================================================
+ * Dialog
+ *
+ * The VM window's questions and messages as a WinUI ContentDialog: a dark
+ * rounded card centred over the picture, with an accent button and a plain
+ * one. Drawn by tbp_paint_dialog. idd_dialog is
+ * modal like MessageBox: it runs its own message loop on the window thread
+ * (frames keep rendering) and returns TRUE for the accent button. Enter
+ * presses the focused button, Esc the plain one (or the only one), Tab and
+ * the arrows move the focus.
+ * ================================================================== */
+
+typedef struct {
+    TbpDialog       dlg;
+    TbpDialogLayout lay;
+    UINT            dpi;
+    int             result;     /* 0 running, 1 primary, 2 secondary / dismissed */
+} IddDialog;
+
+static LRESULT CALLBACK idd_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    IddDialog *g = (IddDialog *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    switch (msg) {
+    case WM_NCCREATE:
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)((CREATESTRUCTW *)lp)->lpCreateParams);
+        break;
+    case WM_NCCALCSIZE:
+        if (wp) return 0;       /* caption style only for the shadow and corners */
+        break;
+    case WM_NCHITTEST:
+        return HTCLIENT;
+    case WM_NCACTIVATE:
+        return DefWindowProcW(hwnd, msg, TRUE, lp);
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT:
+        if (g) {
+            PAINTSTRUCT ps;
+            HDC dc = BeginPaint(hwnd, &ps);
+            if (!tbp_paint_dialog(dc, &g->dlg, &g->lay, g->dpi, tbp_accent_color())) {
+                RECT rc;
+                HBRUSH bg = CreateSolidBrush(RGB(0x2B, 0x2B, 0x2B));
+                GetClientRect(hwnd, &rc);
+                FillRect(dc, &rc, bg);
+                DeleteObject(bg);
+            }
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        break;
+    case WM_MOUSEMOVE:
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONUP:
+        if (g) {
+            POINT pt = { (int)(short)LOWORD(lp), (int)(short)HIWORD(lp) };
+            int over = PtInRect(&g->lay.primary, pt) ? 1 : PtInRect(&g->lay.secondary, pt) ? 2 : 0;
+            int hot = g->dlg.hot, pressed = g->dlg.pressed;
+            if (msg == WM_MOUSEMOVE) {
+                TRACKMOUSEEVENT tme = { sizeof(tme), TME_LEAVE, hwnd, 0 };
+                TrackMouseEvent(&tme);
+                g->dlg.hot = over;
+            } else if (msg == WM_LBUTTONDOWN) {
+                g->dlg.pressed = over;
+                if (over) { g->dlg.focus = over; SetCapture(hwnd); }
+            } else {
+                int was = g->dlg.pressed;
+                g->dlg.pressed = 0;
+                if (GetCapture() == hwnd) ReleaseCapture();
+                if (was && was == over) g->result = over;
+            }
+            if (hot != g->dlg.hot || pressed != g->dlg.pressed) InvalidateRect(hwnd, NULL, FALSE);
+        }
+        return 0;
+    case WM_MOUSELEAVE:
+        if (g && g->dlg.hot) { g->dlg.hot = 0; InvalidateRect(hwnd, NULL, FALSE); }
+        return 0;
+    case WM_KEYDOWN:
+        if (g) {
+            if (wp == VK_RETURN || wp == VK_SPACE) g->result = g->dlg.focus;
+            else if (wp == VK_ESCAPE) g->result = 2;
+            else if ((wp == VK_TAB || wp == VK_LEFT || wp == VK_RIGHT) && g->dlg.secondary) {
+                g->dlg.focus = g->dlg.focus == 1 ? 2 : 1;
+                InvalidateRect(hwnd, NULL, FALSE);
+            }
+        }
+        return 0;
+    case WM_CLOSE:
+        if (g) g->result = 2;
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+/* Ask or tell. secondary NULL shows one button. default_secondary puts the
+   focus on the plain button (a choice the user should not make by reflex).
+   TRUE when the accent button was chosen. */
+static BOOL idd_dialog(VmDisplayIdd *d, const wchar_t *title, const wchar_t *text,
+                       const wchar_t *primary, const wchar_t *secondary, BOOL default_secondary)
+{
+    IddDialog g;
+    HWND dlg, owner = d->hwnd, prev_focus;
+    RECT wr;
+    int corner = 2 /* DWMWCP_ROUND */;
+    BOOL dark = TRUE, was_enabled;
+    MSG m;
+
+    ZeroMemory(&g, sizeof(g));
+    g.dlg.title = title;
+    g.dlg.text = text;
+    g.dlg.primary = primary;
+    g.dlg.secondary = secondary;
+    g.dlg.focus = (secondary && default_secondary) ? 2 : 1;
+    g.dpi = GetDpiForWindow(owner);
+    if (!g.dpi) g.dpi = 96;
+    tbp_dialog_layout(&g.dlg, g.dpi, &g.lay);
+
+    GetWindowRect(d->render_hwnd ? d->render_hwnd : owner, &wr);
+    dlg = CreateWindowExW(WS_EX_TOOLWINDOW, IDD_DIALOG_CLASS, title, WS_POPUP | WS_CAPTION,
+                          wr.left + (wr.right - wr.left - g.lay.w) / 2,
+                          wr.top + (wr.bottom - wr.top - g.lay.h) / 2,
+                          g.lay.w, g.lay.h, owner, NULL, d->hInstance, &g);
+    if (!dlg) {
+        /* No window: fall back to the system's box rather than not asking. */
+        return MessageBoxW(owner, text, title, (secondary ? MB_OKCANCEL : MB_OK) | MB_ICONINFORMATION) == IDOK;
+    }
+    DwmSetWindowAttribute(dlg, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+    DwmSetWindowAttribute(dlg, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &corner, sizeof(corner));
+    SetWindowPos(dlg, HWND_TOP, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE);
+
+    /* Modal: the VM window takes no input and the guest gets none of the
+       keys (held keys are released by the window's WM_ACTIVATE). */
+    prev_focus = GetFocus();
+    was_enabled = !EnableWindow(owner, FALSE);
+    tb_hide(d);
+    ShowWindow(dlg, SW_SHOW);
+    SetForegroundWindow(dlg);
+    SetFocus(dlg);
+
+    while (!g.result && !d->stop && IsWindow(dlg)) {
+        BOOL got = GetMessageW(&m, NULL, 0, 0);
+        if (got <= 0) {
+            if (got == 0) PostQuitMessage((int)m.wParam);   /* WM_QUIT is for the outer loop */
+            break;
+        }
+        /* The dialog has the keyboard whichever window Windows thinks has it. */
+        if ((m.message == WM_KEYDOWN || m.message == WM_SYSKEYDOWN || m.message == WM_KEYUP ||
+             m.message == WM_SYSKEYUP || m.message == WM_CHAR) && m.hwnd != dlg &&
+            (m.hwnd == owner || IsChild(owner, m.hwnd)))
+            m.hwnd = dlg;
+        TranslateMessage(&m);
+        DispatchMessageW(&m);
+    }
+
+    if (was_enabled) EnableWindow(owner, TRUE);
+    if (IsWindow(dlg)) DestroyWindow(dlg);
+    if (!d->stop && IsWindow(owner)) {
+        SetForegroundWindow(owner);
+        if (prev_focus && IsWindow(prev_focus)) SetFocus(prev_focus);
+    }
+    return g.result == 1;
+}
+
+/* ==================================================================
  * USB devices (vm_usb.c)
  *
  * A submenu of the window's menu (and of the toolbar's More flyout) lists
@@ -2206,14 +2380,14 @@ static BOOL idd_usb_command(VmDisplayIdd *d, UINT id)
 {
     if (id == IDM_USB_SETUP) {
         if (d->usb_busy) return TRUE;
-        if (MessageBoxW(d->hwnd,
+        if (idd_dialog(d, L"Set up USB passthrough",
                 L"USB passthrough connects a USB device of this PC to the VM as if it were plugged into it.\n\n"
                 L"It needs two programs from other authors. App Sandbox downloads the exact versions below, "
                 L"checks them, and installs what is missing:\n\n"
-                L"  - " VM_USB_HOST_PRODUCT L" on this PC: a service and a USB capture driver (GPL-3.0)\n"
-                L"  - " VM_USB_GUEST_PRODUCT L" in this VM: a virtual USB controller driver\n\n"
-                L"A device stops working on this PC while it is connected to the VM.\n\nInstall them now?",
-                L"Set up USB passthrough", MB_OKCANCEL | MB_ICONQUESTION) == IDOK)
+                L"\x2022 " VM_USB_HOST_PRODUCT L" on this PC: a service and a USB capture driver (GPL-3.0)\n"
+                L"\x2022 " VM_USB_GUEST_PRODUCT L" in this VM: a virtual USB controller driver\n\n"
+                L"A device stops working on this PC while it is connected to the VM.",
+                L"Install", L"Cancel", FALSE))
             idd_usb_start(d, USB_JOB_SETUP, NULL, FALSE, L"Setting up USB passthrough...");
         return TRUE;
     }
@@ -2234,8 +2408,8 @@ static BOOL idd_usb_command(VmDisplayIdd *d, UINT id)
                        L"\"%.100s\" will stop working on this PC while it is connected to the VM.\n\n"
                        L"If it is the only keyboard or mouse of this PC, you will not be able to give it "
                        L"back from here: shutting the VM down (from inside it) or closing App Sandbox "
-                       L"returns it.\n\nConnect it to the VM?", u->description);
-            if (MessageBoxW(d->hwnd, warn, L"Connect USB device", MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK)
+                       L"returns it.", u->description);
+            if (!idd_dialog(d, L"Connect this input device?", warn, L"Connect", L"Cancel", TRUE))
                 return TRUE;
         }
         swprintf_s(text, ARRAYSIZE(text), L"Connecting %.60s to the VM...", u->description);
@@ -2251,10 +2425,12 @@ static void idd_usb_done(VmDisplayIdd *d, BOOL ok, int action, wchar_t *msg)
     if (ok && action != USB_JOB_DETACH) d->usb_guest_ready = TRUE;
     if (msg && msg[0]) idd_log(d, L"USB: %s", msg);
     if (!ok)
-        MessageBoxW(d->hwnd, msg && msg[0] ? msg : L"The USB operation failed.", L"USB devices",
-                    MB_OK | MB_ICONWARNING);
+        idd_dialog(d, action == USB_JOB_SETUP ? L"USB passthrough was not set up"
+                      : action == USB_JOB_DETACH ? L"The device was not given back"
+                      : L"The device was not connected",
+                   msg && msg[0] ? msg : L"The USB operation failed.", L"Close", NULL, FALSE);
     else if (action == USB_JOB_SETUP)
-        MessageBoxW(d->hwnd, msg, L"USB devices", MB_OK | MB_ICONINFORMATION);
+        idd_dialog(d, L"USB passthrough is ready", msg, L"Close", NULL, FALSE);
     if (msg) LocalFree(msg);
 }
 

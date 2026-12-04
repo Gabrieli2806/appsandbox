@@ -60,7 +60,7 @@
 
 /* ---- Devices this app shared ---- */
 
-typedef struct { wchar_t bus_id[16]; ULONGLONG since; } BoundDevice;
+typedef struct { wchar_t bus_id[16]; wchar_t instance_id[200]; ULONGLONG since; } BoundDevice;
 static SRWLOCK     g_bound_lock = SRWLOCK_INIT;
 static BoundDevice g_bound[VM_USB_MAX_DEVICES];
 static int         g_bound_count;
@@ -68,7 +68,41 @@ static int         g_bound_count;
 /* A device shared less than this ago may still be on its way to the guest. */
 #define BOUND_GRACE_MS 20000
 
-static void bound_add(const wchar_t *bus_id)
+/* The devices this app has bound, one instance id per line, so that a run
+   that ended without unbinding them (PC shut down, crash) can be cleaned up
+   by the next one. Call with g_bound_lock held. */
+static void shared_file_path(wchar_t *path, size_t chars)
+{
+    wchar_t dir[MAX_PATH];
+    path[0] = 0;
+    if (!ExpandEnvironmentStringsW(L"%ProgramData%\\AppSandbox\\usb", dir, ARRAYSIZE(dir))) return;
+    CreateDirectoryW(dir, NULL);
+    swprintf_s(path, chars, L"%s\\shared.txt", dir);
+}
+
+static void shared_file_write_locked(void)
+{
+    wchar_t path[MAX_PATH];
+    char line[640];
+    HANDLE f;
+    DWORD wr;
+    int i;
+    shared_file_path(path, ARRAYSIZE(path));
+    if (!path[0]) return;
+    if (!g_bound_count) { DeleteFileW(path); return; }
+    f = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return;
+    for (i = 0; i < g_bound_count; i++) {
+        int n = WideCharToMultiByte(CP_UTF8, 0, g_bound[i].instance_id, -1, line, sizeof(line) - 2, NULL, NULL);
+        if (n <= 1) continue;
+        line[n - 1] = '\n';
+        WriteFile(f, line, (DWORD)n, &wr, NULL);
+    }
+    FlushFileBuffers(f);
+    CloseHandle(f);
+}
+
+static void bound_add(const wchar_t *bus_id, const wchar_t *instance_id)
 {
     int i;
     AcquireSRWLockExclusive(&g_bound_lock);
@@ -77,8 +111,10 @@ static void bound_add(const wchar_t *bus_id)
     if (i == g_bound_count && g_bound_count < VM_USB_MAX_DEVICES) g_bound_count++;
     if (i < g_bound_count) {
         wcscpy_s(g_bound[i].bus_id, ARRAYSIZE(g_bound[i].bus_id), bus_id);
+        wcsncpy_s(g_bound[i].instance_id, ARRAYSIZE(g_bound[i].instance_id), instance_id, _TRUNCATE);
         g_bound[i].since = GetTickCount64();
     }
+    shared_file_write_locked();
     ReleaseSRWLockExclusive(&g_bound_lock);
 }
 
@@ -92,6 +128,7 @@ static void bound_remove(const wchar_t *bus_id)
             break;
         }
     }
+    shared_file_write_locked();
     ReleaseSRWLockExclusive(&g_bound_lock);
 }
 
@@ -285,7 +322,7 @@ static void vid_pid_of(const char *instance, wchar_t *out, size_t chars)
     }
 }
 
-static void release_idle(const VmUsbList *list);
+static void release_idle(const VmUsbList *list, const char running_ips[][32], int ip_count);
 
 BOOL vm_usb_list(VmUsbList *out)
 {
@@ -329,7 +366,7 @@ BOOL vm_usb_list(VmUsbList *out)
         p = end;
     }
     HeapFree(GetProcessHeap(), 0, json);
-    release_idle(out);
+    release_idle(out, NULL, 0);
     return TRUE;
 }
 
@@ -341,28 +378,40 @@ static BOOL usbipd_unbind(const wchar_t *bus_id)
     return run_usbipd(args, 20000, NULL, 0, &code) && code == 0;
 }
 
-/* Devices this app shared that no client holds (the VM was shut down, the
-   device was unplugged from the guest side): stop sharing them. */
-static void release_idle(const VmUsbList *list)
+/* Devices this app shared that no client holds (the device was detached in
+   the guest, the guest shut down cleanly): stop sharing them, which gives a
+   forced device its normal driver back. With running_ips, also the ones
+   whose client is a VM that does not run any more (it was powered off, so
+   usbipd still shows its connection). */
+static void release_idle(const VmUsbList *list, const char running_ips[][32], int ip_count)
 {
     wchar_t drop[VM_USB_MAX_DEVICES][16];
-    int n = 0, i, k;
+    int n = 0, i, k, j;
     ULONGLONG now = GetTickCount64();
 
     AcquireSRWLockShared(&g_bound_lock);
     for (i = 0; i < g_bound_count; i++) {
         BOOL held = FALSE;
         if (now - g_bound[i].since < BOUND_GRACE_MS) continue;
-        for (k = 0; k < list->count; k++)
-            if (wcscmp(list->dev[k].bus_id, g_bound[i].bus_id) == 0 && list->dev[k].attached)
-                held = TRUE;
+        for (k = 0; k < list->count; k++) {
+            const VmUsbDevice *u = &list->dev[k];
+            if (wcscmp(u->bus_id, g_bound[i].bus_id) != 0 || !u->attached) continue;
+            held = TRUE;
+            if (running_ips) {
+                char client[48];
+                WideCharToMultiByte(CP_ACP, 0, u->client, -1, client, sizeof(client), NULL, NULL);
+                held = FALSE;
+                for (j = 0; j < ip_count; j++)
+                    if (strcmp(running_ips[j], client) == 0) held = TRUE;
+            }
+        }
         if (!held) wcscpy_s(drop[n++], ARRAYSIZE(drop[0]), g_bound[i].bus_id);
     }
     ReleaseSRWLockShared(&g_bound_lock);
     for (i = 0; i < n; i++) {
         usbipd_unbind(drop[i]);
         bound_remove(drop[i]);
-        ui_log(L"USB: %s is no longer in a VM; sharing stopped.", drop[i]);
+        ui_log(L"USB: %s is no longer in a VM; it is back on this PC.", drop[i]);
     }
 }
 
@@ -373,9 +422,135 @@ void vm_usb_release_all(void)
     AcquireSRWLockExclusive(&g_bound_lock);
     n = g_bound_count;
     for (i = 0; i < n; i++) wcscpy_s(all[i], ARRAYSIZE(all[0]), g_bound[i].bus_id);
-    g_bound_count = 0;
     ReleaseSRWLockExclusive(&g_bound_lock);
-    for (i = 0; i < n; i++) usbipd_unbind(all[i]);
+    /* The file entry of a device goes only once it is unbound, so an exit
+       that is cut short is finished by the next start. */
+    for (i = 0; i < n; i++) {
+        if (usbipd_unbind(all[i])) bound_remove(all[i]);
+    }
+}
+
+/* ---- VMs stopping, and what a previous run left behind ---- */
+
+typedef struct { int count; char ips[VM_USB_MAX_DEVICES][32]; } VmsChanged;
+static volatile LONG g_sync_busy;
+
+static DWORD WINAPI vms_changed_proc(LPVOID param)
+{
+    VmsChanged *v = (VmsChanged *)param;
+    VmUsbList *list = (VmUsbList *)HeapAlloc(GetProcessHeap(), 0, sizeof(VmUsbList));
+    /* A guest that shut down cleanly detaches its devices itself; give
+       usbipd a moment to see that before deciding. */
+    Sleep(1500);
+    if (list && vm_usb_list(list))
+        release_idle(list, (const char (*)[32])v->ips, v->count);
+    if (list) HeapFree(GetProcessHeap(), 0, list);
+    HeapFree(GetProcessHeap(), 0, v);
+    InterlockedExchange(&g_sync_busy, 0);
+    return 0;
+}
+
+void vm_usb_vms_changed(const char running_ips[][32], int count)
+{
+    VmsChanged *v;
+    HANDLE th;
+    int i;
+    BOOL any;
+    AcquireSRWLockShared(&g_bound_lock);
+    any = g_bound_count > 0;
+    ReleaseSRWLockShared(&g_bound_lock);
+    if (!any) return;
+    if (InterlockedCompareExchange(&g_sync_busy, 1, 0) != 0) return;   /* one at a time; the next change asks again */
+    v = (VmsChanged *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*v));
+    if (!v) { InterlockedExchange(&g_sync_busy, 0); return; }
+    for (i = 0; i < count && v->count < VM_USB_MAX_DEVICES; i++)
+        if (running_ips[i][0]) strcpy_s(v->ips[v->count++], sizeof(v->ips[0]), running_ips[i]);
+    th = CreateThread(NULL, 0, vms_changed_proc, v, 0, NULL);
+    if (!th) { HeapFree(GetProcessHeap(), 0, v); InterlockedExchange(&g_sync_busy, 0); return; }
+    CloseHandle(th);
+}
+
+/* Only hex digits and '-': safe on a command line. */
+static BOOL clean_guid(const char *in, wchar_t *out, size_t chars)
+{
+    size_t n = 0;
+    for (; in[n]; n++) {
+        char c = in[n];
+        if (n + 1 >= chars) return FALSE;
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == '-')) return FALSE;
+        out[n] = (wchar_t)c;
+    }
+    out[n] = 0;
+    return n >= 32;
+}
+
+static DWORD WINAPI startup_proc(LPVOID param)
+{
+    wchar_t path[MAX_PATH];
+    char *left = NULL, *json = NULL;
+    const size_t cap = 256 * 1024;
+    HANDLE f;
+    DWORD got = 0, code = 1;
+    const char *p;
+    (void)param;
+
+    shared_file_path(path, ARRAYSIZE(path));
+    f = path[0] ? CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL)
+                : INVALID_HANDLE_VALUE;
+    if (f == INVALID_HANDLE_VALUE) return 0;      /* nothing was left shared */
+    left = (char *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, 32768);
+    if (left) ReadFile(f, left, 32767, &got, NULL);
+    CloseHandle(f);
+    json = (char *)HeapAlloc(GetProcessHeap(), 0, cap);
+    if (!left || !got || !json || !vm_usb_host_ready() ||
+        !run_usbipd(L"state", 5000, json, cap, &code) || code != 0)
+        goto done;
+
+    p = strstr(json, "\"Devices\"");
+    p = p ? strchr(p, '[') : NULL;
+    while (p) {
+        const char *end;
+        char instance[512], guid[80], client[80], bus[64], line[520];
+        wchar_t wguid[64], args[96], winst[200], wbus[16];
+        p = strchr(p, '{');
+        if (!p) break;
+        end = json_object_end(p);
+        /* A whole line of the file: the instance id of a device this app bound. */
+        if (json_string(p, end, "InstanceId", instance, sizeof(instance)) && instance[0] &&
+            json_string(p, end, "PersistedGuid", guid, sizeof(guid)) &&
+            sprintf_s(line, sizeof(line), "%s\n", instance) > 0 &&
+            (strncmp(left, line, strlen(line)) == 0 || strstr(left, line) != NULL)) {
+            to_wide(instance, winst, ARRAYSIZE(winst));
+            if (json_string(p, end, "ClientIPAddress", client, sizeof(client)) &&
+                json_string(p, end, "BusId", bus, sizeof(bus))) {
+                /* A VM that kept running still has it: keep looking after it. */
+                to_wide(bus, wbus, ARRAYSIZE(wbus));
+                if (clean_bus_id(wbus, wbus, ARRAYSIZE(wbus))) bound_add(wbus, winst);
+            } else if (clean_guid(guid, wguid, ARRAYSIZE(wguid))) {
+                swprintf_s(args, ARRAYSIZE(args), L"unbind --guid %s", wguid);
+                code = 1;
+                if (run_usbipd(args, 30000, NULL, 0, &code) && code == 0)
+                    ui_log(L"USB: a device left shared by the last run (%s) is back on this PC.", winst);
+                else
+                    ui_log(L"USB: a device left shared by the last run could not be given back (%s, code %lu).", winst, code);
+            }
+        }
+        p = end;
+    }
+    /* The file now lists what is still bound (written by bound_add), or goes. */
+    AcquireSRWLockExclusive(&g_bound_lock);
+    shared_file_write_locked();
+    ReleaseSRWLockExclusive(&g_bound_lock);
+done:
+    if (left) HeapFree(GetProcessHeap(), 0, left);
+    if (json) HeapFree(GetProcessHeap(), 0, json);
+    return 0;
+}
+
+void vm_usb_startup(void)
+{
+    HANDLE th = CreateThread(NULL, 0, startup_proc, NULL, 0, NULL);
+    if (th) CloseHandle(th);
 }
 
 /* ---- Guest side ---- */
@@ -520,12 +695,14 @@ static BOOL attach_forced(const AsbGuestTarget *vm, const char *gateway, const w
         return FALSE;
     }
     ui_log(L"USB: %s is held by a program on this PC; taking it with a forced bind.", bus);
+    bound_add(bus, dev.instance_id);
     swprintf_s(args, ARRAYSIZE(args), L"bind --force --busid %s", bus);
     if (!run_usbipd(args, 60000, NULL, 0, &code) || code != 0) {
+        usbipd_unbind(bus);
+        bound_remove(bus);
         set_msg(msg, msg_chars, L"usbipd-win could not take the device (forced bind failed, code %lu).", code);
         return FALSE;
     }
-    bound_add(bus);
     if (!cycle_port(dev.instance_id))
         ui_log(L"USB: the port of %s could not be cycled; unplug the device and plug it in again.", bus);
     /* It comes back within a second or two; the guest is told once usbipd
@@ -554,6 +731,7 @@ BOOL vm_usb_attach(const AsbGuestTarget *vm, const char *guest_ip, const wchar_t
     char gateway[32];
     const char *dot;
     DWORD code = 1;
+    VmUsbDevice dev;
 
     if (!clean_bus_id(bus_id, bus, ARRAYSIZE(bus))) {
         set_msg(msg, msg_chars, L"That is not a USB port of this PC.");
@@ -578,12 +756,19 @@ BOOL vm_usb_attach(const AsbGuestTarget *vm, const char *guest_ip, const wchar_t
         return FALSE;
     }
 
+    if (!find_device(bus, &dev) || !dev.instance_id[0]) {
+        set_msg(msg, msg_chars, L"The device is no longer plugged into this PC.");
+        return FALSE;
+    }
+    /* Written down before the bind, so a bind that is never undone (the PC
+       loses power) is still cleaned up by the next start. */
+    bound_add(bus, dev.instance_id);
     swprintf_s(args, ARRAYSIZE(args), L"bind --busid %s", bus);
     if (!run_usbipd(args, 30000, NULL, 0, &code) || code != 0) {
+        bound_remove(bus);
         set_msg(msg, msg_chars, L"usbipd-win could not share the device (bind failed, code %lu).", code);
         return FALSE;
     }
-    bound_add(bus);
     if (guest_attach(vm, gateway, bus, low_latency, why, ARRAYSIZE(why))) {
         ui_log(L"USB: %s connected to \"%s\".", bus, vm->name);
         return TRUE;
@@ -834,7 +1019,7 @@ BOOL vm_usb_setup(const AsbGuestTarget *vm, wchar_t *msg, size_t msg_chars)
     if (msg && msg_chars) msg[0] = 0;
     if (!setup_host(msg, msg_chars)) return FALSE;
     if (vm && !setup_guest(vm, msg, msg_chars)) return FALSE;
-    set_msg(msg, msg_chars, L"USB passthrough is ready. Open the menu again and choose a device under "
+    set_msg(msg, msg_chars, L"Open the menu again and choose a device under "
             L"\"USB devices\".\n\nIf a device does not connect the first time, restart the VM once.");
     return TRUE;
 }

@@ -75,6 +75,28 @@ int tbp_menu_width(const TbpMenuRow *rows, int count, BOOL check_col, BOOL icon_
 BOOL tbp_paint_menu(HDC dc, int w, int h, UINT dpi, const TbpMenuRow *rows, int count,
                     BOOL check_col, BOOL icon_col, BOOL solid);
 
+/* ---- Dialog (a WinUI ContentDialog over the VM window) ---- */
+
+typedef struct {
+    const wchar_t *title;
+    const wchar_t *text;        /* may hold line breaks */
+    const wchar_t *primary;     /* the accent button, e.g. "Connect" */
+    const wchar_t *secondary;   /* "Cancel", or NULL for a single button */
+    int            hot;         /* 0 none, 1 primary, 2 secondary */
+    int            pressed;     /* same */
+    int            focus;       /* the button Enter presses: 1 or 2 */
+} TbpDialog;
+
+typedef struct {
+    int  w, h;                  /* device pixels */
+    RECT primary, secondary;    /* the buttons, for hit tests */
+} TbpDialogLayout;
+
+/* Size of the dialog and where its buttons are. */
+void tbp_dialog_layout(const TbpDialog *dlg, UINT dpi, TbpDialogLayout *out);
+
+BOOL tbp_paint_dialog(HDC dc, const TbpDialog *dlg, const TbpDialogLayout *lay, UINT dpi, UINT32 accent);
+
 /* The accent colour WinUI uses for filled controls on a dark surface
    (the system accent's "light 2" shade), as 0xRRGGBB. */
 UINT32 tbp_accent_color(void);

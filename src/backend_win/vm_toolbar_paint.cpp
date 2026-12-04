@@ -458,6 +458,171 @@ extern "C" BOOL tbp_paint_menu(HDC dc, int w, int h, UINT dpi, const TbpMenuRow 
     return ok;
 }
 
+/* ---- Dialog: WinUI ContentDialog metrics (DIPs) ---- */
+#define TBP_DLG_MIN_W      320.0f
+#define TBP_DLG_MAX_W      548.0f
+#define TBP_DLG_PAD         24.0f
+#define TBP_DLG_TITLE_DIP   20.0f
+#define TBP_DLG_BODY_DIP    14.0f
+#define TBP_DLG_GAP         12.0f   /* title to text */
+#define TBP_DLG_BTN_H       32.0f
+#define TBP_DLG_BTN_GAP      8.0f
+#define TBP_DLG_BAR_H       80.0f   /* the button strip: 24 + 32 + 24 */
+
+static IDWriteTextFormat *make_wrapping(float size_px, DWRITE_FONT_WEIGHT weight)
+{
+    IDWriteTextFormat *f = make_format(FALSE, size_px, weight, DWRITE_TEXT_ALIGNMENT_LEADING);
+    if (f) {
+        f->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+        f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+    }
+    return f;
+}
+
+/* Height (and widest line) of text wrapped to width. */
+static void measure_wrapped(IDWriteTextFormat *f, const wchar_t *text, float width, float *w, float *h)
+{
+    IDWriteTextLayout *l = nullptr;
+    DWRITE_TEXT_METRICS m = {};
+    *w = 0.0f; *h = 0.0f;
+    if (!f || !text || !text[0]) return;
+    if (FAILED(g_dw->CreateTextLayout(text, (UINT32)wcslen(text), f, width, 8192.0f, &l))) return;
+    l->GetMetrics(&m);
+    l->Release();
+    *w = m.widthIncludingTrailingWhitespace;
+    *h = m.height;
+}
+
+struct DialogMetrics { float w, title_h, text_h; };
+
+static void dialog_measure(const TbpDialog *dlg, UINT dpi, DialogMetrics *m)
+{
+    IDWriteTextFormat *ft = make_wrapping(px(TBP_DLG_TITLE_DIP, dpi), DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    IDWriteTextFormat *fb = make_wrapping(px(TBP_DLG_BODY_DIP, dpi), DWRITE_FONT_WEIGHT_NORMAL);
+    float pad = px(TBP_DLG_PAD, dpi), inner = px(TBP_DLG_MAX_W, dpi) - 2.0f * pad;
+    float tw = 0.0f, bw = 0.0f, widest;
+    measure_wrapped(ft, dlg->title, inner, &tw, &m->title_h);
+    measure_wrapped(fb, dlg->text, inner, &bw, &m->text_h);
+    widest = (tw > bw ? tw : bw) + 2.0f * pad;
+    if (widest < px(TBP_DLG_MIN_W, dpi)) widest = px(TBP_DLG_MIN_W, dpi);
+    if (widest > px(TBP_DLG_MAX_W, dpi)) widest = px(TBP_DLG_MAX_W, dpi);
+    m->w = ceilf(widest);
+    /* The text is laid out again at the final width when it is drawn; a
+       narrower dialog only happens when every line already fits. */
+    SAFE_RELEASE(ft);
+    SAFE_RELEASE(fb);
+}
+
+extern "C" void tbp_dialog_layout(const TbpDialog *dlg, UINT dpi, TbpDialogLayout *out)
+{
+    DialogMetrics m = {};
+    float pad, bar, btn_h, gap, bw, top, right;
+    ZeroMemory(out, sizeof(*out));
+    if (!dpi) dpi = 96;
+    pad = px(TBP_DLG_PAD, dpi); bar = px(TBP_DLG_BAR_H, dpi);
+    btn_h = px(TBP_DLG_BTN_H, dpi); gap = px(TBP_DLG_BTN_GAP, dpi);
+    if (!ready()) {
+        out->w = (int)px(420.0f, dpi);
+        out->h = (int)px(220.0f, dpi);
+    } else {
+        dialog_measure(dlg, dpi, &m);
+        out->w = (int)m.w;
+        out->h = (int)ceilf(pad + m.title_h + px(TBP_DLG_GAP, dpi) + m.text_h + pad + bar);
+    }
+    /* Two buttons share the width; one button takes the right half. */
+    bw = ((float)out->w - 2.0f * pad - gap) / 2.0f;
+    top = (float)out->h - bar + (bar - btn_h) / 2.0f;
+    right = (float)out->w - pad;
+    if (dlg->secondary) {
+        SetRect(&out->primary, (int)pad, (int)top, (int)(pad + bw), (int)(top + btn_h));
+        SetRect(&out->secondary, (int)(right - bw), (int)top, (int)right, (int)(top + btn_h));
+    } else {
+        SetRect(&out->primary, (int)(right - bw), (int)top, (int)right, (int)(top + btn_h));
+        SetRectEmpty(&out->secondary);
+    }
+}
+
+static void dialog_button(ID2D1RenderTarget *rt, ID2D1SolidColorBrush *brush, IDWriteTextFormat *f,
+                          const RECT &rc, const wchar_t *text, BOOL accent_fill, BOOL hot, BOOL pressed,
+                          BOOL focus, UINT32 accent, UINT dpi)
+{
+    D2D1_RECT_F r = rectf(rc);
+    float radius = px(4.0f, dpi);
+    D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(r, radius, radius);
+    if (accent_fill) {
+        brush->SetColor(rgba(accent, pressed ? 0.8f : hot ? 0.9f : 1.0f));
+        rt->FillRoundedRectangle(rr, brush);
+        brush->SetColor(rgba(0x000000, pressed ? 0.5f : 1.0f));
+    } else {
+        /* ControlFillColorDefault / Secondary (hover) / Tertiary (pressed), ControlStrokeColorDefault. */
+        brush->SetColor(rgba(0xFFFFFF, pressed ? 0.0326f : hot ? 0.0837f : 0.0605f));
+        rt->FillRoundedRectangle(rr, brush);
+        brush->SetColor(rgba(0xFFFFFF, 0.0698f));
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(r.left + 0.5f, r.top + 0.5f, r.right - 0.5f, r.bottom - 0.5f),
+                                                   radius, radius), brush, 1.0f);
+        brush->SetColor(rgba(0xFFFFFF, pressed ? 0.786f : 1.0f));
+    }
+    draw_text(rt, f, text, r, brush);
+    if (focus) {
+        /* Focus visual: a white ring just outside the button. */
+        float o = px(3.0f, dpi);
+        brush->SetColor(rgba(0xFFFFFF, 1.0f));
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(r.left - o, r.top - o, r.right + o, r.bottom + o),
+                                                   radius + o, radius + o), brush, px(2.0f, dpi));
+    }
+}
+
+extern "C" BOOL tbp_paint_dialog(HDC dc, const TbpDialog *dlg, const TbpDialogLayout *lay, UINT dpi, UINT32 accent)
+{
+    Canvas cv;
+    ID2D1DCRenderTarget *rt;
+    ID2D1SolidColorBrush *brush;
+    IDWriteTextFormat *ft, *fb, *fbtn;
+    DialogMetrics m = {};
+    float pad = px(TBP_DLG_PAD, dpi), bar = px(TBP_DLG_BAR_H, dpi), inner, y;
+    BOOL ok;
+
+    if (!canvas_begin(&cv, dc, lay->w, lay->h)) { canvas_end(&cv, dc, lay->w, lay->h, FALSE); return FALSE; }
+    rt = cv.rt;
+    brush = cv.brush;
+    ft = make_wrapping(px(TBP_DLG_TITLE_DIP, dpi), DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    fb = make_wrapping(px(TBP_DLG_BODY_DIP, dpi), DWRITE_FONT_WEIGHT_NORMAL);
+    fbtn = make_format(FALSE, px(TBP_DLG_BODY_DIP, dpi), DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
+    inner = (float)lay->w - 2.0f * pad;
+    measure_wrapped(ft, dlg->title, inner, &m.w, &m.title_h);
+
+    /* ContentDialog: the content on SolidBackgroundFillColorTertiary's
+       neighbour (#2B2B2B), the button strip on #202020 under a hairline. */
+    rt->Clear(rgba(0x2B2B2B, 1.0f));
+    brush->SetColor(rgba(0x202020, 1.0f));
+    rt->FillRectangle(D2D1::RectF(0.0f, (float)lay->h - bar, (float)lay->w, (float)lay->h), brush);
+    brush->SetColor(rgba(0x000000, 0.2f));
+    rt->DrawLine(D2D1::Point2F(0.0f, (float)lay->h - bar + 0.5f),
+                 D2D1::Point2F((float)lay->w, (float)lay->h - bar + 0.5f), brush, 1.0f);
+
+    y = pad;
+    brush->SetColor(rgba(0xFFFFFF, 1.0f));
+    if (ft && dlg->title)
+        rt->DrawText(dlg->title, (UINT32)wcslen(dlg->title), ft,
+                     D2D1::RectF(pad, y, pad + inner, y + m.title_h), brush);
+    y += m.title_h + px(TBP_DLG_GAP, dpi);
+    if (fb && dlg->text)
+        rt->DrawText(dlg->text, (UINT32)wcslen(dlg->text), fb,
+                     D2D1::RectF(pad, y, pad + inner, (float)lay->h - bar - pad + 1.0f), brush);
+
+    dialog_button(rt, brush, fbtn, lay->primary, dlg->primary, TRUE, dlg->hot == 1, dlg->pressed == 1,
+                  dlg->focus == 1, accent, dpi);
+    if (dlg->secondary)
+        dialog_button(rt, brush, fbtn, lay->secondary, dlg->secondary, FALSE, dlg->hot == 2, dlg->pressed == 2,
+                      dlg->focus == 2, accent, dpi);
+
+    ok = canvas_end(&cv, dc, lay->w, lay->h, TRUE);
+    SAFE_RELEASE(ft);
+    SAFE_RELEASE(fb);
+    SAFE_RELEASE(fbtn);
+    return ok;
+}
+
 extern "C" UINT32 tbp_accent_color(void)
 {
     /* AccentPalette: eight RGBA entries from lightest to darkest; [1] is
