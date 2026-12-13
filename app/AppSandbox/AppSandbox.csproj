@@ -39,7 +39,7 @@
     <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
     <AppxBundle>Never</AppxBundle>
     <!-- a.b.c.d, the same four parts as the native binaries (Directory.Build.props). -->
-    <AsbAppVersion Condition="'$(AsbAppVersion)' == ''">0.2.0.0</AsbAppVersion>
+    <AsbAppVersion Condition="'$(AsbAppVersion)' == ''">$(AsbVersion)</AsbAppVersion>
     <Version>$(AsbAppVersion)</Version>
     <AssemblyVersion>$(AsbAppVersion)</AssemblyVersion>
     <FileVersion>$(AsbAppVersion)</FileVersion>

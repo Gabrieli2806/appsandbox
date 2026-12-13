@@ -44,6 +44,7 @@ internal static class ShotRunner
             await Page("05-vm-snapshots", () => window.OpenVm(snapVmId, "snapshots"));
             await Page("06-activity", () => window.ShowPage("activity"));
             await Page("07-settings", () => window.ShowPage("settings"));
+            await Page("07b-extras", () => window.ShowPage("extras"));
             window.ShowLibrary();
             await Task.Delay(800);
 

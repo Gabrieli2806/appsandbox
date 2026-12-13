@@ -458,7 +458,7 @@ Una VM puede estar esperando a que se cierre una app dentro de ella, o no tiene 
   <data name="Welcome_2cTitle" xml:space="preserve"><value>Inicia sesión</value></data>
   <data name="Welcome_2cText" xml:space="preserve"><value>Usa el usuario y la contraseña que elegiste en Nueva VM.</value></data>
   <data name="Welcome_3Title" xml:space="preserve"><value>Extras que necesitan instalar algo</value></data>
-  <data name="Welcome_3Text" xml:space="preserve"><value>App Sandbox funciona sin ellos, salvo el primero. Cada uno pregunta antes de instalar nada.</value></data>
+  <data name="Welcome_3Text" xml:space="preserve"><value>App Sandbox funciona sin ellos, salvo el primero. Cada uno pregunta antes de instalar nada, y la página Extras los muestra todos con su estado y un botón Instalar.</value></data>
   <data name="Welcome_3aTitle" xml:space="preserve"><value>Plataforma de máquina virtual (necesaria)</value></data>
   <data name="Welcome_3aText" xml:space="preserve"><value>Una característica de Windows, la misma que usa WSL 2; no necesitas WSL. App Sandbox la activa la primera vez, y Windows puede pedir reiniciar.</value></data>
   <data name="Welcome_3bTitle" xml:space="preserve"><value>Dispositivos USB en una VM</value></data>
@@ -480,4 +480,45 @@ Una VM puede estar esperando a que se cierre una app dentro de ella, o no tiene 
   <data name="SettingsWelcomeTitle.Text" xml:space="preserve"><value>Resumen rápido</value></data>
   <data name="SettingsWelcomeDesc.Text" xml:space="preserve"><value>Qué hace App Sandbox y qué extras necesitan instalar algo</value></data>
   <data name="SettingsWelcomeButton.Content" xml:space="preserve"><value>Mostrar</value></data>
+  <data name="NavExtras.Content" xml:space="preserve"><value>Extras</value></data>
+  <data name="ExtrasTitle.Text" xml:space="preserve"><value>Extras</value></data>
+  <data name="ExtrasSubtitle.Text" xml:space="preserve"><value>Qué necesitan algunas funciones en este PC, si ya está y cómo conseguirlo</value></data>
+  <data name="ExtrasRefresh.Text" xml:space="preserve"><value>Comprobar de nuevo</value></data>
+  <data name="Extras_NeedRequired" xml:space="preserve"><value>Necesario</value></data>
+  <data name="Extras_NeedRecommended" xml:space="preserve"><value>Recomendado</value></data>
+  <data name="Extras_NeedOptional" xml:space="preserve"><value>Opcional</value></data>
+  <data name="Extras_StateChecking" xml:space="preserve"><value>Comprobando…</value></data>
+  <data name="Extras_StateReady" xml:space="preserve"><value>Instalado</value></data>
+  <data name="Extras_StateMissing" xml:space="preserve"><value>No instalado</value></data>
+  <data name="Extras_StatePerVm" xml:space="preserve"><value>Por VM</value></data>
+  <data name="Extras_VmpTitle" xml:space="preserve"><value>Plataforma de máquina virtual</value></data>
+  <data name="Extras_VmpText" xml:space="preserve"><value>La característica de Windows sobre la que App Sandbox ejecuta sus VM. Es la misma que usa WSL 2, pero no necesitas instalar WSL, el Administrador de Hyper-V ni nada más.</value></data>
+  <data name="Extras_VmpHow" xml:space="preserve"><value>Actívala y reinicia Windows cuando lo pida.</value></data>
+  <data name="Extras_VmpTurnOn" xml:space="preserve"><value>Activar</value></data>
+  <data name="Extras_IsoTitle" xml:space="preserve"><value>Un instalador de Windows (archivo ISO)</value></data>
+  <data name="Extras_IsoText" xml:space="preserve"><value>Para crear una VM de Windows, App Sandbox necesita el instalador de Windows 10 u 11 como archivo .iso. Microsoft lo da gratis.</value></data>
+  <data name="Extras_IsoHow" xml:space="preserve"><value>En la página de descarga elige "Descargar imagen de disco de Windows 11 (ISO)" y luego elige el archivo en Nueva VM.</value></data>
+  <data name="Extras_IsoGet" xml:space="preserve"><value>Descargar Windows 11</value></data>
+  <data name="Extras_HevcTitle" xml:space="preserve"><value>Extensiones de vídeo HEVC</value></data>
+  <data name="Extras_HevcText" xml:space="preserve"><value>Una imagen más nítida a la misma velocidad cuando la ventana de la VM recibe vídeo. Sin ellas se usa H.264, que funciona en todas partes.</value></data>
+  <data name="Extras_HevcHow" xml:space="preserve"><value>Instálalas desde Microsoft Store y vuelve a abrir la ventana de la VM.</value></data>
+  <data name="Extras_HevcGet" xml:space="preserve"><value>Conseguir en la Store</value></data>
+  <data name="Extras_UsbTitle" xml:space="preserve"><value>Dispositivos USB en una VM</value></data>
+  <data name="Extras_UsbText" xml:space="preserve"><value>Conecta a una VM un dispositivo USB de este PC (mando, micrófono, receptor). Necesita usbipd-win en este PC y un pequeño driver USB en la VM.</value></data>
+  <data name="Extras_UsbHow" xml:space="preserve"><value>Instálalo aquí para este PC. Luego, en la ventana de una VM: menú ⋯ &gt; USB devices, que prepara la parte de la VM (ese menú está en inglés).</value></data>
+  <data name="Extras_UsbInstall" xml:space="preserve"><value>Instalar</value></data>
+  <data name="Extras_UsbConfirmTitle" xml:space="preserve"><value>¿Instalar usbipd-win?</value></data>
+  <data name="Extras_UsbConfirmText" xml:space="preserve"><value>App Sandbox descarga usbipd-win 5.3.0 de su publicación en GitHub, comprueba su firma y su huella, y lo instala. Añade un servicio y un driver USB a este PC, y su regla de firewall queda limitada a la red de las VM. usbipd-win es un programa gratuito de otro autor (GPL-3.0). Puedes desinstalarlo desde Configuración de Windows &gt; Aplicaciones.</value></data>
+  <data name="Extras_LearnMore" xml:space="preserve"><value>Más información</value></data>
+  <data name="Extras_TestModeTitle" xml:space="preserve"><value>Tus propios drivers en una VM</value></data>
+  <data name="Extras_TestModeText" xml:space="preserve"><value>Para cargar drivers firmados solo para pruebas, la VM necesita Secure Boot desactivado y la firma de prueba activada. No hay que instalar nada.</value></data>
+  <data name="Extras_TestModeHow" xml:space="preserve"><value>Marca "Modo de prueba" al crear la VM.</value></data>
+  <data name="Extras_McpTitle" xml:space="preserve"><value>Agentes de IA (MCP)</value></data>
+  <data name="Extras_McpText" xml:space="preserve"><value>Permite que Claude Code, Codex y otros agentes de IA creen, ejecuten y prueben en tus VM. Apagado hasta que lo actives; solo lo alcanzan los programas de este PC.</value></data>
+  <data name="Extras_McpTurnOn" xml:space="preserve"><value>Activar en Ajustes</value></data>
+  <data name="Extras_McpOpen" xml:space="preserve"><value>Abrir Ajustes</value></data>
+  <data name="Extras_DebuggerTitle" xml:space="preserve"><value>WinDbg (depurador)</value></data>
+  <data name="Extras_DebuggerText" xml:space="preserve"><value>Permite a los agentes de IA leer el volcado de memoria cuando una VM se cuelga con pantalla azul (analyze_dump). Solo sirve para probar drivers.</value></data>
+  <data name="Extras_DebuggerGet" xml:space="preserve"><value>Conseguir WinDbg</value></data>
+  <data name="SettingsPrivacyButton.Content" xml:space="preserve"><value>Privacidad</value></data>
 </root>

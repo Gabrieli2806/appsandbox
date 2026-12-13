@@ -438,6 +438,51 @@ static DWORD WINAPI disk_space_thread(LPVOID param)
     return 0;
 }
 
+/* The Extras page: whether what the optional features need is on this PC.
+   A worker thread (the feature query and the WinDbg lookup are slow); the
+   answer goes to the shell from the window thread, like diskSpace. */
+static void send_extras(void)
+{
+    wchar_t *response = (wchar_t *)HeapAlloc(GetProcessHeap(), 0, 512 * sizeof(wchar_t));
+    JsonBuilder jb;
+    if (!response) return;
+    jb_init(&jb, response, 512);
+    jb_object_begin(&jb);
+    jb_string(&jb, L"type", L"extras");
+    jb_bool(&jb, L"vmPlatform", prereq_is_feature_enabled(L"VirtualMachinePlatform"));
+    jb_bool(&jb, L"usbHost", vm_usb_host_ready());
+    jb_bool(&jb, L"hevc", vm_display_idd_hevc_supported());
+    jb_bool(&jb, L"debugger", mcp_host_debugger_present());
+    jb_object_end(&jb);
+    if (!PostMessageW(g_hwnd_main, WM_DISK_SPACE, 0, (LPARAM)response))
+        HeapFree(GetProcessHeap(), 0, response);
+}
+
+static DWORD WINAPI extras_thread(LPVOID param)
+{
+    (void)param;
+    send_extras();
+    return 0;
+}
+
+/* Extras > USB passthrough > Install: usbipd-win on this PC only (the guest
+   side is set up from the VM's window, per VM). The shell asked first. */
+static volatile LONG g_usb_setup_running;
+
+static DWORD WINAPI usb_setup_thread(LPVOID param)
+{
+    wchar_t msg[600] = L"";
+    BOOL ok;
+    (void)param;
+    ui_log(L"USB passthrough: installing usbipd-win on this PC...");
+    ok = vm_usb_setup(NULL, msg, ARRAYSIZE(msg));
+    ui_log(L"USB passthrough: %s", msg[0] ? msg : (ok ? L"ready." : L"setup failed."));
+    ui_notice(ok ? L"success" : L"error", msg[0] ? msg : (ok ? L"USB passthrough is ready on this PC." : L"USB passthrough could not be set up. Details are in Activity."));
+    InterlockedExchange(&g_usb_setup_running, 0);
+    send_extras();
+    return 0;
+}
+
 /* "major.minor.patch.build" from this exe's VERSIONINFO (CI stamps the build
    number there), or the version the sources were compiled with. */
 static const wchar_t *app_version(void)
@@ -2165,6 +2210,19 @@ static void open_project_link(const wchar_t *which)
         swprintf_s(url, ARRAYSIZE(url), L"https://github.com/%s/blob/main/THIRD-PARTY-NOTICES.md", UI_PROJECT_REPO);
     else if (wcscmp(which, L"upstream") == 0)
         swprintf_s(url, ARRAYSIZE(url), L"https://github.com/%s", UI_UPSTREAM_REPO);
+    else if (wcscmp(which, L"privacy") == 0)
+        swprintf_s(url, ARRAYSIZE(url), L"https://github.com/%s/blob/main/PRIVACY.md", UI_PROJECT_REPO);
+    /* The Extras page: where each optional component comes from. */
+    else if (wcscmp(which, L"hevc") == 0)       /* HEVC Video Extensions from Device Manufacturer (free) */
+        wcscpy_s(url, ARRAYSIZE(url), L"ms-windows-store://pdp/?ProductId=9N4WGH0Z6VHQ");
+    else if (wcscmp(which, L"windbg") == 0)
+        wcscpy_s(url, ARRAYSIZE(url), L"ms-windows-store://pdp/?ProductId=9PGJGD53TN86");
+    else if (wcscmp(which, L"usbipd") == 0)
+        wcscpy_s(url, ARRAYSIZE(url), L"https://github.com/dorssel/usbipd-win");
+    else if (wcscmp(which, L"usbipwin2") == 0)
+        wcscpy_s(url, ARRAYSIZE(url), L"https://github.com/vadimgrn/usbip-win2");
+    else if (wcscmp(which, L"isos") == 0)
+        wcscpy_s(url, ARRAYSIZE(url), L"https://www.microsoft.com/software-download/windows11");
     else
         return;
     open_url(url);
@@ -2412,7 +2470,8 @@ static BOOL action_is_passive(const wchar_t *action)
     static const wchar_t *const passive[] = {
         L"uiReady", L"getState", L"setMinSize", L"selectVm", L"getVmIcon", L"getDiskSpace",
         L"openFolder", L"openVmFolder", L"copyVmPath", L"copyDiagnostics", L"openLink",
-        L"showDocument", L"dismissVmError", L"cancelExit", L"getMcpStatus", L"showActivity"
+        L"showDocument", L"dismissVmError", L"cancelExit", L"getMcpStatus", L"showActivity",
+        L"getExtras"
     };
     int i;
     for (i = 0; i < (int)ARRAYSIZE(passive); i++)
@@ -3009,6 +3068,15 @@ static void handle_shell_message(const wchar_t *json)
         prereq_reboot();
     } else if (wcscmp(action, L"showActivity") == 0) {
         ui_shell_show_page(L"activity");
+    } else if (wcscmp(action, L"getExtras") == 0) {
+        HANDLE h = CreateThread(NULL, 0, extras_thread, NULL, 0, NULL);
+        if (h) CloseHandle(h);
+    } else if (wcscmp(action, L"setupUsbHost") == 0) {
+        if (InterlockedCompareExchange(&g_usb_setup_running, 1, 0) == 0) {
+            HANDLE h = CreateThread(NULL, 0, usb_setup_thread, NULL, 0, NULL);
+            if (h) CloseHandle(h);
+            else InterlockedExchange(&g_usb_setup_running, 0);
+        }
     } else if (wcscmp(action, L"getState") == 0) {
         send_full_state();
     } else if (wcscmp(action, L"openFolder") == 0) {

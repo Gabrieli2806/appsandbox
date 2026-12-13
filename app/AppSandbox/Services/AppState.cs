@@ -50,6 +50,11 @@ public sealed class AppState
     public event Action? Changed;
     public event Action? ExitChanged;
     public event Action? McpChanged;
+    /// <summary>The Extras page's checks arrived (or were cleared for a new check).</summary>
+    public event Action? ExtrasChanged;
+    /// <summary>Null until the host answers getExtras.</summary>
+    public ExtrasInfo? Extras { get; set; }
+    public void RaiseExtrasChanged() => ExtrasChanged?.Invoke();
     public event Action<string>? LogAdded;
     public event Action? LogCleared;
 
@@ -175,6 +180,11 @@ public sealed class AppState
                 ExitForSession = m.Bool("session");
                 ExitChanged?.Invoke();
                 Changed?.Invoke();
+                break;
+
+            case "extras":
+                Extras = new(m.Bool("vmPlatform"), m.Bool("usbHost"), m.Bool("hevc"), m.Bool("debugger"));
+                ExtrasChanged?.Invoke();
                 break;
 
             case "mcpStatus":

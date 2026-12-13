@@ -29,6 +29,9 @@ public sealed class HostInfo
     };
 }
 
+/// <summary>The Extras page: what the optional features need, as the host found it (getExtras).</summary>
+public sealed record ExtrasInfo(bool VmPlatform, bool UsbHost, bool Hevc, bool Debugger);
+
 public sealed record McpCall(string Time, string Tool, string Vm, bool Ok);
 
 /// <summary>The MCP server for AI agents (mcpStatus).</summary>

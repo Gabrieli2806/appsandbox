@@ -621,7 +621,7 @@ agent. Keep it short and current.
   tested and CI ("Windows test build") publishes `test-build-N`
   (`*-msix.zip`). Also on push: `ci.yml` and CodeQL. Upstream is
   `jamesstringer90/appsandbox` (`main`).
-- **WinUI app** (0.2.0): Linux guests and the macOS host removed; the
+- **WinUI app** (1.0.0; 0.2.0 before the Store preparation): Linux guests and the macOS host removed; the
   WebView2 page replaced by `app/AppSandbox` over `appsandbox_host.dll`
   (sections 2, 3, 7). Checked on the build PC: native and app builds, every
   page and dialog with recorded host messages (`ASB_UI_DEMO`), the real

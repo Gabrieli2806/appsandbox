@@ -29,6 +29,7 @@ BOOL mcp_stop(DWORD wait_ms);                 /* TRUE once no call is in flight 
    persist = FALSE changes them for this run only (--mcp on the command line). */
 void mcp_set_enabled(BOOL enabled, BOOL persist);
 void mcp_set_read_only(BOOL read_only, BOOL persist);
+BOOL mcp_host_debugger_present(void);         /* cdb.exe / kd.exe / WinDbg on this PC (slow: may start PowerShell) */
 
 /* State for the Settings page, as a UTF-8 JSON object (free() it):
    {enabled, readOnly, listening, name, url, error, lastClient,

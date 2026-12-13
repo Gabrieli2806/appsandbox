@@ -1942,6 +1942,14 @@ static BOOL file_exists(const wchar_t *path)
 
 /* cdb.exe or kd.exe on this PC: the Debugging Tools for Windows (Windows
    SDK / WDK), the PATH, or the engine inside the WinDbg app. */
+static BOOL find_host_debugger(wchar_t *out, size_t cap);
+
+BOOL mcp_host_debugger_present(void)
+{
+    wchar_t path[MAX_PATH];
+    return find_host_debugger(path, MAX_PATH);
+}
+
 static BOOL find_host_debugger(wchar_t *out, size_t cap)
 {
     static const wchar_t *const roots[] = { L"ProgramFiles(x86)", L"ProgramFiles", L"ProgramW6432" };

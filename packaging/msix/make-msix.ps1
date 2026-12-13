@@ -34,7 +34,7 @@
   publisher display name reserved in Partner Center.
 
 .EXAMPLE
-  .\packaging\msix\make-msix.ps1 -Stage bin\Release -Version 0.2.0.21 -OutDir out
+  .\packaging\msix\make-msix.ps1 -Stage bin\Release -Version 1.0.0.21 -OutDir out
 
 .EXAMPLE
   .\packaging\msix\make-msix.ps1 -Store -Stage C:\stage -Version 1.0.0.215 -OutDir out `

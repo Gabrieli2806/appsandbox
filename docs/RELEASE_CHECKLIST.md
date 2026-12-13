@@ -203,10 +203,18 @@ items need a change in the repository.
 > `allowElevation` is needed because the Host Compute Service, attaching
 > virtual disks, registering the local http.sys URL and creating the VM
 > management certificate in the machine store all require administrator
-> rights. The app does not install drivers or services on the host. Besides
-> its own VM files, it creates its own virtual NAT network (Host Compute
-> Network) and, at the user's request, enables the Windows optional feature
-> "Virtual Machine Platform" (DISM), which needs a restart.
+> rights. Besides its own VM files, it creates its own virtual NAT network
+> (Host Compute Network) and, at the user's request, enables the Windows
+> optional feature "Virtual Machine Platform" (DISM), which needs a restart.
+> The app installs no driver or service on the host by itself. One optional
+> feature, USB passthrough, needs the third-party program usbipd-win
+> (GPL-3.0, not bundled): only when the user chooses "Install" on the Extras
+> page or "Set up USB passthrough" in a VM window and confirms a dialog that
+> says what will be installed, the app downloads the pinned release 5.3.0
+> from GitHub, checks its SHA-256 and Authenticode signature, and runs its
+> installer, which adds the usbipd service and the VBoxUSB driver; the
+> firewall rule it adds is narrowed to the VMs' NAT subnets. The user can
+> uninstall it from Settings > Apps.
 
 ### 4.5 Certification notes for reviewers
 > - Requires Windows 11 (build 22000 or later) x64 with hardware
@@ -224,6 +232,12 @@ items need a change in the repository.
 >   dialog and Settings.
 > - The guest drivers in the package are installed only inside the virtual
 >   machines, never on the host.
+> - The Extras page lists every optional component with its status; nothing
+>   there installs without a confirmation, and most entries only open the
+>   Microsoft Store or a web page.
+> - "AI agents (MCP)" in Settings is off by default. When on, it listens on
+>   http://127.0.0.1:47841/mcp only (loopback; other computers and web pages
+>   are refused).
 
 ### 4.6 Store listing (owner)
 - Privacy policy URL (section 5).
@@ -249,6 +263,9 @@ The app has no telemetry and no account. It contacts these hosts:
 | `fe3.delivery.mp.microsoft.com` | Same | Windows Update protocol requests with a fixed, generic device description (no data about the user's PC) and random message IDs; receives a download link |
 | `*.delivery.mp.microsoft.com` (Microsoft CDN, often plain HTTP) | Same | Downloads the Compatibility Pack package |
 | `127.0.0.1` (first free port from 8787 to 8806) | While the headless service (`AppSandbox.exe --headless`) runs | Local automation API (bearer token in `host.json`); not reachable from other computers |
+| `127.0.0.1:47841` | Only when "AI agents (MCP)" is turned on in Settings | Local MCP server for AI agents on this PC; refuses other computers and web pages |
+| `github.com` (release assets) | Only when the user sets up USB passthrough (Extras > Install, or the VM window's USB menu) | Downloads usbipd-win 5.3.0 (this PC) and USBip 0.9.8.1 (the VM); SHA-256 and signature checked |
+| Microsoft Store, microsoft.com, the GitHub pages of usbipd-win and usbip-win2 | Only when the user clicks a link on the Extras page | Opened in the Store app or the browser; the app itself sends nothing |
 
 Also state that:
 - The UI is a native WinUI 3 window (the Windows App SDK ships inside the

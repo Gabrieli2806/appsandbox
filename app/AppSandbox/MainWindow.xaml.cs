@@ -173,6 +173,7 @@ public sealed partial class MainWindow : Window
         switch ((args.SelectedItem as NavigationViewItem)?.Tag?.ToString())
         {
             case "activity": NavigateTo(typeof(ActivityPage)); break;
+            case "extras": NavigateTo(typeof(ExtrasPage)); break;
             default: NavigateTo(typeof(LibraryPage)); break;
         }
     }
@@ -199,6 +200,7 @@ public sealed partial class MainWindow : Window
     {
         SettingsPage => "settings",
         ActivityPage => "activity",
+        ExtrasPage => "extras",
         _ => "library",
     };
 
@@ -216,6 +218,7 @@ public sealed partial class MainWindow : Window
         {
             "settings" => NavView.SettingsItem,
             "activity" => NavView.MenuItems[1],
+            "extras" => NavView.MenuItems[2],
             _ => NavView.MenuItems[0],
         };
         _selectingWithoutNavigation = false;
@@ -224,6 +227,7 @@ public sealed partial class MainWindow : Window
         {
             "settings" => typeof(SettingsPage),
             "activity" => typeof(ActivityPage),
+            "extras" => typeof(ExtrasPage),
             _ => typeof(LibraryPage),
         });
     }

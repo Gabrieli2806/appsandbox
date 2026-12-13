@@ -143,7 +143,7 @@ Two steps: the native part, then the app around it.
    or build, sign and get an installer in one go (see Packaging):
 
    ```
-   powershell -ExecutionPolicy Bypass -File packaging\msix\make-msix.ps1 -Stage bin\Release -Version 0.2.0.1 -OutDir out
+   powershell -ExecutionPolicy Bypass -File packaging\msix\make-msix.ps1 -Stage bin\Release -Version 1.0.0.1 -OutDir out
    ```
 
 Version numbers come from `Directory.Build.props`. The GitHub workflow in
