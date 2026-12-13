@@ -610,7 +610,9 @@ the contract shared by the owner's apps (`..\CLAUDE.md`, section "MCP", and `..\
   `release/test` (fork) → CI publishes `test-v<version>` (one per version;
   Actions > Run workflow builds the same version again). Both workflows
   take G2806.Common from the `deps-g2806` release of this repository
-  (`tools/ci/get-g2806-packages.ps1`); without it they skip the app build.
+  (`tools/ci/get-g2806-packages.ps1`). That release does not exist yet, so
+  for now `ci.yml` does not build the app and the test build only runs by
+  hand (owner's decision, 2026-12-13): package locally.
   Between versions, package locally with `make-msix.ps1`. The release holds
   `*-msix.zip`: the package, its test certificate, `Install-AppSandbox.ps1`.
 - When unsure whether a change reaches existing VMs, assume it does not and

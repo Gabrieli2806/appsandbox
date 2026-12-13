@@ -11,15 +11,15 @@
 # (tag test-v<major.minor.patch>) only when that version has none yet. To get
 # a new test build, raise AsbVersionPatch (or Minor/Major). Run it by hand
 # (Actions > Run workflow) to build the current version again.
+#
+# Off for now (only "Run workflow" starts it): the MSIX needs the G2806.Common
+# package, which is not published anywhere CI can read yet. Put the push
+# trigger back when the "deps-g2806" release exists:
+#   push: { branches: ['release/**'], paths: ['Directory.Build.props'] }
 name: Windows test build
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - 'release/**'
-    paths:
-      - 'Directory.Build.props'
 
 permissions:
   contents: write

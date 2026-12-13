@@ -55,25 +55,12 @@ jobs:
         shell: cmd
         run: msbuild AppSandbox.sln /p:Configuration=Release /p:Platform=${{ matrix.platform }} /m /v:minimal /nologo
 
-      - uses: actions/setup-dotnet@v4
-        if: matrix.platform == 'x64'
-        with:
-          dotnet-version: '11.0.x'
-
-      # G2806.Common comes from the local feed on the owner's PC; here, from a release asset.
-      - name: Get the G2806.Common package
-        id: g2806
-        if: matrix.platform == 'x64'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: ./tools/ci/get-g2806-packages.ps1
-
-      # The app project is x64 only. No package: that is windows-test-build.yml's job.
-      - name: Build the app (Release|x64)
-        if: matrix.platform == 'x64' && steps.g2806.outputs.found == 'true'
-        shell: pwsh
-        run: dotnet build app\AppSandbox\AppSandbox.csproj -c Release -p:Platform=x64 -p:GenerateAppxPackageOnBuild=false -v:minimal -nologo
+      # The app (app\AppSandbox) is not built here for now: it needs the
+      # G2806.Common package, which lives only in the owner's local feed. When
+      # it is published as an asset of a "deps-g2806" release, put back:
+      #   actions/setup-dotnet (11.0.x), ./tools/ci/get-g2806-packages.ps1
+      #   (GH_TOKEN), then dotnet build app\AppSandbox\AppSandbox.csproj
+      #   -c Release -p:Platform=x64 -p:GenerateAppxPackageOnBuild=false
 
   lint:
     name: Source lists and generated files
