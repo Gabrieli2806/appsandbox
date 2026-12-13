@@ -16,7 +16,7 @@ public sealed partial class ExtrasPage : Page
     private static AppState S => AppState.Current;
 
     private enum Need { Required, Recommended, Optional }
-    private enum State { Checking, Ready, Missing, PerVm, Info }
+    private enum State { Checking, Ready, Missing, PerVm, Info, On, Off }
 
     public ExtrasPage()
     {
@@ -27,6 +27,7 @@ public sealed partial class ExtrasPage : Page
             S.McpChanged += Render;
             Render();
             HostBridge.Send("getExtras");
+            HostBridge.Send("getMcpStatus");
         };
         Unloaded += (_, _) =>
         {
@@ -58,7 +59,7 @@ public sealed partial class ExtrasPage : Page
             Of(e => e.UsbHost) == State.Missing ? Action("Extras_UsbInstall", false, () => _ = InstallUsbAsync()) : null,
             Action("Extras_LearnMore", false, () => Link("usbipd"), link: true)));
         Cards.Children.Add(Card("", "Extras_TestMode", Need.Optional, State.PerVm));
-        Cards.Children.Add(Card("", "Extras_Mcp", Need.Optional, S.Mcp.Enabled ? State.Ready : State.Missing,
+        Cards.Children.Add(Card("", "Extras_Mcp", Need.Optional, S.Mcp.Enabled ? State.On : State.Off,
             Action(S.Mcp.Enabled ? "Extras_McpOpen" : "Extras_McpTurnOn", false, () => MainWindow.Current?.ShowPage("settings"))));
         State debugger = x?.Debugger is { } found ? (found ? State.Ready : State.Missing) : State.Checking;
         Cards.Children.Add(Card("\uEBE8", "Extras_Debugger", Need.Optional, debugger,
@@ -137,11 +138,11 @@ public sealed partial class ExtrasPage : Page
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         if (state == State.Checking)
             row.Children.Add(new ProgressRing { Width = 12, Height = 12, IsActive = true, VerticalAlignment = VerticalAlignment.Center });
-        else if (state is State.Ready or State.Missing)
+        else if (state is State.Ready or State.Missing or State.On or State.Off)
             row.Children.Add(new Ellipse
             {
                 Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center,
-                Fill = (Brush)res[state == State.Ready ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush"],
+                Fill = (Brush)res[state is State.Ready or State.On ? "SystemFillColorSuccessBrush" : state == State.Off ? "SystemFillColorNeutralBrush" : "SystemFillColorCautionBrush"],
             });
         row.Children.Add(new TextBlock { Text = Loc.Get("Extras_State" + state), FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
         var pill = new Border { Style = (Style)res["StatusPillStyle"], Child = row, VerticalAlignment = VerticalAlignment.Center };

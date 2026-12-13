@@ -521,4 +521,6 @@ Una VM puede estar esperando a que se cierre una app dentro de ella, o no tiene 
   <data name="Extras_DebuggerText" xml:space="preserve"><value>Permite a los agentes de IA leer el volcado de memoria cuando una VM se cuelga con pantalla azul (analyze_dump). Solo sirve para probar drivers.</value></data>
   <data name="Extras_DebuggerGet" xml:space="preserve"><value>Conseguir WinDbg</value></data>
   <data name="SettingsPrivacyButton.Content" xml:space="preserve"><value>Privacidad</value></data>
+  <data name="Extras_StateOn" xml:space="preserve"><value>Activado</value></data>
+  <data name="Extras_StateOff" xml:space="preserve"><value>Desactivado</value></data>
 </root>

@@ -521,4 +521,6 @@ A VM may be waiting for an app inside it to close, or it has no guest agent to r
   <data name="Extras_DebuggerText" xml:space="preserve"><value>Lets AI agents read the crash dump after a VM bugchecks (analyze_dump). Only useful for driver testing.</value></data>
   <data name="Extras_DebuggerGet" xml:space="preserve"><value>Get WinDbg</value></data>
   <data name="SettingsPrivacyButton.Content" xml:space="preserve"><value>Privacy</value></data>
+  <data name="Extras_StateOn" xml:space="preserve"><value>On</value></data>
+  <data name="Extras_StateOff" xml:space="preserve"><value>Off</value></data>
 </root>
