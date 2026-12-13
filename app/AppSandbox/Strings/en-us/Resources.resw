@@ -308,11 +308,11 @@ Tip: take a snapshot first if you want a way back.</value></data>
   <data name="Create_ManualNote" xml:space="preserve"><value>Manual install: App Sandbox boots the ISO into an empty disk and opens the VM's console; you install the system yourself. There is no GPU acceleration, shared clipboard, audio or SSH, and the ISO stays attached until you remove it from the VM's menu.</value></data>
   <data name="Create_OsLabel" xml:space="preserve"><value>Operating system</value></data>
   <data name="Create_NameLabel" xml:space="preserve"><value>VM name</value></data>
-  <data name="Create_ImageLabel" xml:space="preserve"><value>Installer image</value></data>
+  <data name="Create_ImageLabel" xml:space="preserve"><value>Installer (ISO)</value></data>
   <data name="Create_DiskSizeLabel" xml:space="preserve"><value>Disk size</value></data>
   <data name="Create_DiskFolderLabel" xml:space="preserve"><value>Disk location</value></data>
   <data name="Create_DiskFolderHelp" xml:space="preserve"><value>An existing folder. Disks are stored in a subfolder named after the VM.</value></data>
-  <data name="Create_RamHost" xml:space="preserve"><value>Host: {0} MB | VMs using: {1} MB</value></data>
+  <data name="Create_RamHost" xml:space="preserve"><value>This PC: {0} GB | VMs using: {1} GB</value></data>
   <data name="Create_CoresHost" xml:space="preserve"><value>Host: {0} cores | VMs using: {1}</value></data>
   <data name="Create_TemplateNone" xml:space="preserve"><value>(None)</value></data>
   <data name="Create_TemplateNoneCount" xml:space="preserve"><value>(None — {0} available)</value></data>
@@ -349,7 +349,7 @@ Its disk image is deleted permanently.</value></data>
   <data name="Err_ImageOrTemplate" xml:space="preserve"><value>Choose an installer ISO (Browse…) or a template to continue.</value></data>
   <data name="Err_Image" xml:space="preserve"><value>Choose an installer ISO (Browse…) to continue.</value></data>
   <data name="Err_DiskSize" xml:space="preserve"><value>Disk size must be a whole number of at least 1 GB.</value></data>
-  <data name="Err_Memory" xml:space="preserve"><value>Memory must be an even number of at least 512 MB.</value></data>
+  <data name="Err_Memory" xml:space="preserve"><value>Memory must be at least 1 GB.</value></data>
   <data name="Err_Processors" xml:space="preserve"><value>Processors must be a whole number of at least 1.</value></data>
   <data name="Err_FolderUnavailable" xml:space="preserve"><value>The disk location is unavailable. Choose another one.</value></data>
   <data name="Err_FolderChecking" xml:space="preserve"><value>Checking the disk location…</value></data>
@@ -418,8 +418,8 @@ It can take several minutes and needs free space for a second copy of the disk w
   <data name="Exit_RunningMessage" xml:space="preserve"><value>Exiting App Sandbox turns its VMs off. Shut them down first so the apps and files open in them are saved.</value></data>
   <data name="Exit_BusyMessage_One" xml:space="preserve"><value>1 VM is being created, started, imported, exported or updated. Exiting stops that work and can leave an incomplete VM behind.</value></data>
   <data name="Exit_BusyMessage" xml:space="preserve"><value>{0} VMs are being created, started, imported, exported or updated. Exiting stops that work and can leave an incomplete VM behind.</value></data>
-  <data name="Exit_KeepInTray" xml:space="preserve"><value>Keep running in the tray</value></data>
-  <data name="Exit_ShutDown" xml:space="preserve"><value>Shut down VMs and exit</value></data>
+  <data name="Exit_KeepInTray" xml:space="preserve"><value>Keep in tray</value></data>
+  <data name="Exit_ShutDown" xml:space="preserve"><value>Shut down and exit</value></data>
   <data name="Exit_Anyway" xml:space="preserve"><value>Exit anyway</value></data>
   <data name="Exit_AlwaysTray" xml:space="preserve"><value>Always keep running in the tray when I close the window</value></data>
   <data name="ExitTimeout_TitleOne" xml:space="preserve"><value>A VM has not shut down</value></data>
@@ -439,7 +439,6 @@ A VM may be waiting for an app inside it to close, or it has no guest agent to r
   <data name="VmOpenWindowSwitch.OnContent" xml:space="preserve"><value>On</value></data>
   <data name="VmOpenWindowSwitch.OffContent" xml:space="preserve"><value>Off</value></data>
   <data name="Welcome_Next" xml:space="preserve"><value>Next</value></data>
-  <data name="Welcome_Back" xml:space="preserve"><value>Back</value></data>
   <data name="Welcome_Skip" xml:space="preserve"><value>Skip</value></data>
   <data name="Welcome_Done" xml:space="preserve"><value>Get started</value></data>
   <data name="Welcome_1Title" xml:space="preserve"><value>Welcome to App Sandbox</value></data>

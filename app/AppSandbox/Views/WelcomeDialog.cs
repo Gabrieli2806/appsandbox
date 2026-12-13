@@ -74,7 +74,6 @@ internal static class WelcomeDialog
             var page = pages[index];
             dialog.Title = page.Title;
             dialog.PrimaryButtonText = Loc.Get(index == pages.Length - 1 ? "Welcome_Done" : "Welcome_Next");
-            dialog.SecondaryButtonText = index > 0 ? Loc.Get("Welcome_Back") : "";
             dialog.CloseButtonText = index == pages.Length - 1 ? "" : Loc.Get("Welcome_Skip");
             body.Children.Clear();
             body.Children.Add(new TextBlock { Text = page.Text, TextWrapping = TextWrapping.Wrap });
@@ -90,11 +89,6 @@ internal static class WelcomeDialog
         dialog.PrimaryButtonClick += (_, args) =>
         {
             if (index < pages.Length - 1) { args.Cancel = true; index++; Render(); }
-        };
-        dialog.SecondaryButtonClick += (_, args) =>
-        {
-            args.Cancel = true;
-            if (index > 0) { index--; Render(); }
         };
 
         Render();

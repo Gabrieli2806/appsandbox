@@ -62,8 +62,9 @@ internal sealed partial class CreateVmDialog
     private CreateVmDialog()
     {
         var host = S.Host;
-        int ram = Math.Max(512, Math.Min(host.HostRamMb / 2, 16384));
-        _ram = Forms.Number(Forms.AlignRam(ram), 512, 2);
+        // Memory is entered in GB (the cards and pages show GB too); the host still takes MB.
+        int ramGb = Math.Max(1, Math.Min(host.HostRamMb / 2048, 16));
+        _ram = Forms.Number(ramGb, 1);
         _cores = Forms.Number(Math.Max(1, Math.Min(host.HostCores / 2, 8)), 1);
 
         _os.Items.Add(new ComboBoxItem { Content = "Windows 11", Tag = "Windows" });
@@ -119,14 +120,14 @@ internal sealed partial class CreateVmDialog
             Forms.Row(Loc.Get("Create_NameLabel"), _name),
             Forms.Row(Loc.Get("Create_ImageLabel"), imageLine),
             _templateRow,
+            _accountRows,
             Forms.Row(Loc.Get("Create_DiskSizeLabel"), Forms.Line(_disk, new TextBlock { Text = "GB" })),
             Forms.Row(Loc.Get("Create_DiskFolderLabel"), folderLine, _diskInfo,
                 Forms.Caption(Loc.Get("Create_DiskFolderHelp"))),
-            Forms.Row(Loc.Get("Label_Memory"), Forms.Line(_ram, new TextBlock { Text = "MB" }), Forms.Caption(Loc.GetFormat("Create_RamHost", host.HostRamMb, host.VmRamMb))),
+            Forms.Row(Loc.Get("Label_Memory"), Forms.Line(_ram, new TextBlock { Text = "GB" }), Forms.Caption(Loc.GetFormat("Create_RamHost", host.HostRamMb / 1024, host.VmRamMb / 1024))),
             Forms.Row(Loc.Get("Label_Processors"), _cores, Forms.Caption(Loc.GetFormat("Create_CoresHost", host.HostCores, host.VmCores))),
             _gpuRow,
             Forms.Row(Loc.Get("Label_Network"), _networkHost),
-            _accountRows,
             _manualNote);
         form.Width = 560;
 
@@ -402,7 +403,7 @@ internal sealed partial class CreateVmDialog
 
         if (ValidateDiskFolder(_diskFolder.Text.Trim()) is { } folderError) return folderError;
         if (Forms.Whole(_disk) is not >= 1) return Loc.Get("Err_DiskSize");
-        if (Forms.Whole(_ram) is not { } ram || ram < 512 || ram % 2 != 0) return Loc.Get("Err_Memory");
+        if (Forms.Whole(_ram) is not >= 1) return Loc.Get("Err_Memory");
         if (Forms.Whole(_cores) is not >= 1) return Loc.Get("Err_Processors");
 
         bool diskKnown = _diskSpace is { } space && space.Path == DiskFolder;
@@ -451,7 +452,7 @@ internal sealed partial class CreateVmDialog
             ("imagePath", _image.Text.Trim()),
             ("templateName", IsOther || template ? "" : Forms.TagOf(_template, "")),
             ("hddGb", Forms.Whole(_disk) ?? 64),
-            ("ramMb", Forms.Whole(_ram) ?? 4096),
+            ("ramMb", (Forms.Whole(_ram) ?? 4) * 1024),
             ("cpuCores", Forms.Whole(_cores) ?? 2),
             ("gpuMode", gpuMode),
             ("gpuId", gpuId),

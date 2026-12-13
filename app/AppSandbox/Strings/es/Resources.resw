@@ -257,7 +257,7 @@ Consejo: toma una instantánea antes si quieres poder volver atrás.</value></da
   <data name="Snap_NewBranchFrom" xml:space="preserve"><value>El próximo inicio crea una rama nueva a partir de este disco.</value></data>
   <data name="Snap_CurrentSuffix" xml:space="preserve"><value>(actual)</value></data>
   <data name="Snap_Modified" xml:space="preserve"><value>Modificada {0}</value></data>
-  <data name="Snap_SizeWithParents" xml:space="preserve"><value>{0} GB incluidos los discos principales</value></data>
+  <data name="Snap_SizeWithParents" xml:space="preserve"><value>{0} GB incluidos los discos anteriores</value></data>
   <data name="Snap_Created" xml:space="preserve"><value>Creada {0}</value></data>
   <data name="Snap_NewBranchOnStart" xml:space="preserve"><value>Rama nueva al iniciar</value></data>
   <data name="Snap_OriginalDisk" xml:space="preserve"><value>Disco original</value></data>
@@ -308,11 +308,11 @@ Consejo: toma una instantánea antes si quieres poder volver atrás.</value></da
   <data name="Create_ManualNote" xml:space="preserve"><value>Instalación manual: App Sandbox arranca la ISO con un disco vacío y abre la consola de la VM; tú instalas el sistema. No hay aceleración por GPU, portapapeles compartido, audio ni SSH, y la ISO queda conectada hasta que la quites desde el menú de la VM.</value></data>
   <data name="Create_OsLabel" xml:space="preserve"><value>Sistema operativo</value></data>
   <data name="Create_NameLabel" xml:space="preserve"><value>Nombre de la VM</value></data>
-  <data name="Create_ImageLabel" xml:space="preserve"><value>Imagen de instalación</value></data>
+  <data name="Create_ImageLabel" xml:space="preserve"><value>Instalador (ISO)</value></data>
   <data name="Create_DiskSizeLabel" xml:space="preserve"><value>Tamaño del disco</value></data>
   <data name="Create_DiskFolderLabel" xml:space="preserve"><value>Ubicación del disco</value></data>
   <data name="Create_DiskFolderHelp" xml:space="preserve"><value>Una carpeta existente. Los discos se guardan en una subcarpeta con el nombre de la VM.</value></data>
-  <data name="Create_RamHost" xml:space="preserve"><value>Equipo: {0} MB | En uso por VM: {1} MB</value></data>
+  <data name="Create_RamHost" xml:space="preserve"><value>Este PC: {0} GB | En uso por VM: {1} GB</value></data>
   <data name="Create_CoresHost" xml:space="preserve"><value>Equipo: {0} núcleos | En uso por VM: {1}</value></data>
   <data name="Create_TemplateNone" xml:space="preserve"><value>(Ninguna)</value></data>
   <data name="Create_TemplateNoneCount" xml:space="preserve"><value>(Ninguna; {0} disponibles)</value></data>
@@ -349,7 +349,7 @@ Su imagen de disco se elimina de forma permanente.</value></data>
   <data name="Err_ImageOrTemplate" xml:space="preserve"><value>Elige una ISO de instalación (Examinar…) o una plantilla para continuar.</value></data>
   <data name="Err_Image" xml:space="preserve"><value>Elige una ISO de instalación (Examinar…) para continuar.</value></data>
   <data name="Err_DiskSize" xml:space="preserve"><value>El tamaño del disco debe ser un número entero de al menos 1 GB.</value></data>
-  <data name="Err_Memory" xml:space="preserve"><value>La memoria debe ser un número par de al menos 512 MB.</value></data>
+  <data name="Err_Memory" xml:space="preserve"><value>La memoria debe ser de al menos 1 GB.</value></data>
   <data name="Err_Processors" xml:space="preserve"><value>Los procesadores deben ser un número entero de al menos 1.</value></data>
   <data name="Err_FolderUnavailable" xml:space="preserve"><value>La ubicación del disco no está disponible. Elige otra.</value></data>
   <data name="Err_FolderChecking" xml:space="preserve"><value>Comprobando la ubicación del disco…</value></data>
@@ -405,12 +405,12 @@ Su imagen de disco se elimina de forma permanente.</value></data>
   <data name="Mcp_ReadOnlyDesc" xml:space="preserve"><value>Los agentes pueden mirar (listar VM, capturas de pantalla, registros) pero no iniciar, cambiar ni eliminar nada.</value></data>
   <data name="Mcp_StillStarting" xml:space="preserve"><value>todavía se está iniciando</value></data>
   <data name="Status_Merging" xml:space="preserve"><value>Combinando instantáneas {0}%</value></data>
-  <data name="VmSnapshotFlatten.Content" xml:space="preserve"><value>Dejar solo el estado actual</value></data>
-  <data name="Snap_FlattenTitle" xml:space="preserve"><value>¿Dejar solo el estado actual?</value></data>
+  <data name="VmSnapshotFlatten.Content" xml:space="preserve"><value>Conservar solo el estado actual</value></data>
+  <data name="Snap_FlattenTitle" xml:space="preserve"><value>¿Conservar solo el estado actual?</value></data>
   <data name="Snap_FlattenMessage" xml:space="preserve"><value>El estado en que está la VM ahora ({0}) pasa a ser su disco principal, y se eliminan todas las instantáneas y ramas. No podrás volver a una instantánea anterior.
 
 Puede tardar varios minutos y necesita espacio libre para una segunda copia del disco mientras trabaja. No se elimina nada hasta que el disco nuevo está completo.</value></data>
-  <data name="Snap_FlattenConfirm" xml:space="preserve"><value>Dejar solo este estado</value></data>
+  <data name="Snap_FlattenConfirm" xml:space="preserve"><value>Conservar solo este estado</value></data>
   <data name="Tray_StillRunning" xml:space="preserve"><value>App Sandbox sigue abierta aquí. Ciérrala desde este icono.</value></data>
   <data name="Exit_RunningTitleOne" xml:space="preserve"><value>Una VM sigue encendida</value></data>
   <data name="Exit_RunningTitle" xml:space="preserve"><value>{0} VM siguen encendidas</value></data>
@@ -439,7 +439,6 @@ Una VM puede estar esperando a que se cierre una app dentro de ella, o no tiene 
   <data name="VmOpenWindowSwitch.OnContent" xml:space="preserve"><value>Activado</value></data>
   <data name="VmOpenWindowSwitch.OffContent" xml:space="preserve"><value>Desactivado</value></data>
   <data name="Welcome_Next" xml:space="preserve"><value>Siguiente</value></data>
-  <data name="Welcome_Back" xml:space="preserve"><value>Atrás</value></data>
   <data name="Welcome_Skip" xml:space="preserve"><value>Omitir</value></data>
   <data name="Welcome_Done" xml:space="preserve"><value>Empezar</value></data>
   <data name="Welcome_1Title" xml:space="preserve"><value>Te damos la bienvenida a App Sandbox</value></data>
@@ -463,7 +462,7 @@ Una VM puede estar esperando a que se cierre una app dentro de ella, o no tiene 
   <data name="Welcome_3aTitle" xml:space="preserve"><value>Plataforma de máquina virtual (necesaria)</value></data>
   <data name="Welcome_3aText" xml:space="preserve"><value>Una característica de Windows, la misma que usa WSL 2; no necesitas WSL. App Sandbox la activa la primera vez, y Windows puede pedir reiniciar.</value></data>
   <data name="Welcome_3bTitle" xml:space="preserve"><value>Dispositivos USB en una VM</value></data>
-  <data name="Welcome_3bText" xml:space="preserve"><value>Instala usbipd-win en este PC y un driver USB en la VM. En la ventana de la VM: menú ⋯ &gt; USB devices &gt; Set up USB passthrough.</value></data>
+  <data name="Welcome_3bText" xml:space="preserve"><value>Instala usbipd-win en este PC y un driver USB en la VM. En la ventana de la VM: menú ⋯ &gt; USB devices &gt; Set up USB passthrough (ese menú está en inglés).</value></data>
   <data name="Welcome_3cTitle" xml:space="preserve"><value>Tus propios drivers en una VM</value></data>
   <data name="Welcome_3cText" xml:space="preserve"><value>Crea la VM con el modo de prueba activado (sin Secure Boot) para que carguen los drivers firmados de prueba.</value></data>
   <data name="Welcome_3dTitle" xml:space="preserve"><value>Agentes de IA (MCP)</value></data>

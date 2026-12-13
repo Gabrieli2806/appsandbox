@@ -116,7 +116,7 @@ public sealed class VmInfo
     /// <summary>Building or copying a disk: there is a percentage to show.</summary>
     public int? Progress => CopyingDisk ? CopyProgress : BuildingVhdx && !VhdxStaging ? VhdxProgress : null;
 
-    public string GpuLabel => GpuName.Length > 0 ? GpuName : Loc.Get(GpuMode == 1 ? "Gpu_Default" : "Gpu_NoGpu");
+    public string GpuLabel => GpuName.Length > 0 && GpuName != "Default GPU" ? GpuName : Loc.Get(GpuMode == 1 ? "Gpu_Default" : "Gpu_NoGpu");
 
     /// <summary>The system as people read it: "Windows", or "Other" in their language.</summary>
     public string OsLabel => IsOther ? Loc.Get("Os_Other") : OsType;

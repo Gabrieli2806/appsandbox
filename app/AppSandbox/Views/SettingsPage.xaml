@@ -34,7 +34,7 @@
 
             <Border Style="{StaticResource CardStyle}">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                    <FontIcon Glyph="&#xE921;" Style="{StaticResource RowGlyphStyle}" />
+                    <FontIcon Glyph="&#xE8BB;" Style="{StaticResource RowGlyphStyle}" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock x:Uid="SettingsCloseTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
                         <TextBlock x:Uid="SettingsCloseDesc" Style="{StaticResource RowDescriptionStyle}" />
