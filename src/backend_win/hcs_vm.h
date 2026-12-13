@@ -84,6 +84,7 @@ typedef struct {
     BOOL        is_template;     /* TRUE = template VM (sysprep after install) */
     BOOL        install_complete; /* TRUE after guest agent first comes online */
     BOOL        test_mode;       /* TRUE = no Secure Boot (for test-signed drivers) */
+    BOOL        start_without_window; /* starting it opens no window (Connect does); StartWithoutWindow=1 */
     BOOL        building_vhdx;   /* TRUE during iso-patch VHDX creation */
     volatile BOOL updating_tools; /* TRUE while guest components are copied into the stopped disk */
     volatile BOOL copying_disk;   /* TRUE while the VM is exported or imported (disk copy) */

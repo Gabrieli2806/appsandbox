@@ -434,4 +434,51 @@ Una VM puede estar esperando a que se cierre una app dentro de ella, o no tiene 
   <data name="ServiceRunning_Message" xml:space="preserve"><value>App Sandbox está en marcha como servicio sin ventana. Detenlo antes de abrir la ventana de la app.</value></data>
   <data name="Picker_FailedTitle" xml:space="preserve"><value>No se pudo abrir el selector</value></data>
   <data name="Picker_FailedMessage" xml:space="preserve"><value>Windows no pudo mostrar el selector de archivos: {0}</value></data>
+  <data name="VmOpenWindowTitle.Text" xml:space="preserve"><value>Abrir la ventana al encender la VM</value></data>
+  <data name="VmOpenWindowDesc.Text" xml:space="preserve"><value>Desactivado: la VM se enciende en segundo plano y sigue funcionando sin ventana. Conectar la abre cuando la necesites.</value></data>
+  <data name="VmOpenWindowSwitch.OnContent" xml:space="preserve"><value>Activado</value></data>
+  <data name="VmOpenWindowSwitch.OffContent" xml:space="preserve"><value>Desactivado</value></data>
+  <data name="Welcome_Next" xml:space="preserve"><value>Siguiente</value></data>
+  <data name="Welcome_Back" xml:space="preserve"><value>Atrás</value></data>
+  <data name="Welcome_Skip" xml:space="preserve"><value>Omitir</value></data>
+  <data name="Welcome_Done" xml:space="preserve"><value>Empezar</value></data>
+  <data name="Welcome_1Title" xml:space="preserve"><value>Te damos la bienvenida a App Sandbox</value></data>
+  <data name="Welcome_1Text" xml:space="preserve"><value>Ejecuta Windows en máquinas virtuales (VM) en este PC, con tu tarjeta gráfica, sonido, portapapeles y una ventana que se adapta a tu tamaño.</value></data>
+  <data name="Welcome_1aTitle" xml:space="preserve"><value>Prueba sin miedo</value></data>
+  <data name="Welcome_1aText" xml:space="preserve"><value>Cada VM es un PC aparte: lo que instales o rompas allí se queda allí.</value></data>
+  <data name="Welcome_1bTitle" xml:space="preserve"><value>Instantáneas</value></data>
+  <data name="Welcome_1bText" xml:space="preserve"><value>Guarda el estado de una VM y vuelve a él cuando quieras.</value></data>
+  <data name="Welcome_1cTitle" xml:space="preserve"><value>Usa tu GPU</value></data>
+  <data name="Welcome_1cText" xml:space="preserve"><value>Las VM comparten la tarjeta gráfica de este PC, para apps y juegos.</value></data>
+  <data name="Welcome_2Title" xml:space="preserve"><value>Tu primera VM</value></data>
+  <data name="Welcome_2Text" xml:space="preserve"><value>Elige Nueva VM en Máquinas virtuales. App Sandbox instala Windows sola.</value></data>
+  <data name="Welcome_2aTitle" xml:space="preserve"><value>Consigue el instalador de Windows</value></data>
+  <data name="Welcome_2aText" xml:space="preserve"><value>Descarga la ISO de Windows 10 u 11 desde microsoft.com/software-download y elígela en Nueva VM.</value></data>
+  <data name="Welcome_2bTitle" xml:space="preserve"><value>Créala y espera</value></data>
+  <data name="Welcome_2bText" xml:space="preserve"><value>La instalación avanza sola y la VM se reinicia varias veces. Su ventana se abre cuando Windows está listo.</value></data>
+  <data name="Welcome_2cTitle" xml:space="preserve"><value>Inicia sesión</value></data>
+  <data name="Welcome_2cText" xml:space="preserve"><value>Usa el usuario y la contraseña que elegiste en Nueva VM.</value></data>
+  <data name="Welcome_3Title" xml:space="preserve"><value>Extras que necesitan instalar algo</value></data>
+  <data name="Welcome_3Text" xml:space="preserve"><value>App Sandbox funciona sin ellos, salvo el primero. Cada uno pregunta antes de instalar nada.</value></data>
+  <data name="Welcome_3aTitle" xml:space="preserve"><value>Plataforma de máquina virtual (necesaria)</value></data>
+  <data name="Welcome_3aText" xml:space="preserve"><value>Una característica de Windows, la misma que usa WSL 2; no necesitas WSL. App Sandbox la activa la primera vez, y Windows puede pedir reiniciar.</value></data>
+  <data name="Welcome_3bTitle" xml:space="preserve"><value>Dispositivos USB en una VM</value></data>
+  <data name="Welcome_3bText" xml:space="preserve"><value>Instala usbipd-win en este PC y un driver USB en la VM. En la ventana de la VM: menú ⋯ &gt; USB devices &gt; Set up USB passthrough.</value></data>
+  <data name="Welcome_3cTitle" xml:space="preserve"><value>Tus propios drivers en una VM</value></data>
+  <data name="Welcome_3cText" xml:space="preserve"><value>Crea la VM con el modo de prueba activado (sin Secure Boot) para que carguen los drivers firmados de prueba.</value></data>
+  <data name="Welcome_3dTitle" xml:space="preserve"><value>Agentes de IA (MCP)</value></data>
+  <data name="Welcome_3dText" xml:space="preserve"><value>Permite que Claude Code y otros agentes usen tus VM. Actívalo en Ajustes &gt; Agentes de IA.</value></data>
+  <data name="Welcome_3eTitle" xml:space="preserve"><value>Vídeo HEVC</value></data>
+  <data name="Welcome_3eText" xml:space="preserve"><value>Una imagen más nítida a la misma velocidad con "Extensiones de vídeo HEVC" de Microsoft Store. Sin ellas se usa H.264.</value></data>
+  <data name="Welcome_4Title" xml:space="preserve"><value>Conviene saber</value></data>
+  <data name="Welcome_4Text" xml:space="preserve"><value>Algunas cosas funcionan distinto que en otras apps.</value></data>
+  <data name="Welcome_4aTitle" xml:space="preserve"><value>Cerrar no la apaga</value></data>
+  <data name="Welcome_4aText" xml:space="preserve"><value>El botón de cerrar oculta App Sandbox en el área de notificación y tus VM siguen funcionando. Sal desde el icono de la bandeja.</value></data>
+  <data name="Welcome_4bTitle" xml:space="preserve"><value>Una VM sin ventana</value></data>
+  <data name="Welcome_4bText" xml:space="preserve"><value>En la página de una VM, desactiva "Abrir la ventana al encender la VM"; Conectar la abre después.</value></data>
+  <data name="Welcome_4cTitle" xml:space="preserve"><value>¿Algo va mal?</value></data>
+  <data name="Welcome_4cText" xml:space="preserve"><value>Actividad muestra lo que ha hecho App Sandbox. Ajustes &gt; Copiar diagnóstico reúne lo necesario para un informe.</value></data>
+  <data name="SettingsWelcomeTitle.Text" xml:space="preserve"><value>Resumen rápido</value></data>
+  <data name="SettingsWelcomeDesc.Text" xml:space="preserve"><value>Qué hace App Sandbox y qué extras necesitan instalar algo</value></data>
+  <data name="SettingsWelcomeButton.Content" xml:space="preserve"><value>Mostrar</value></data>
 </root>

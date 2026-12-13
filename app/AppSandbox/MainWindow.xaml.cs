@@ -120,6 +120,16 @@ public sealed partial class MainWindow : Window
         }
 
         OnStateChanged();
+
+        // The quick overview, once, on the first start that shows the window (not a VM shortcut).
+        if (!App.StartInTray)
+        {
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, async () =>
+            {
+                await Task.Delay(700);
+                await WelcomeDialog.ShowFirstTimeAsync();
+            });
+        }
 #if DEBUG
         // Debug builds only: open on a given page, for looking at the shell.
         // ASB_UI_PAGE = settings | activity | create | tray | vm:<id>|<section>

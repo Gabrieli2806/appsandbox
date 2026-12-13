@@ -172,6 +172,17 @@
                 </Grid>
             </Border>
 
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <FontIcon Glyph="&#xE897;" Style="{StaticResource RowGlyphStyle}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Uid="SettingsWelcomeTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Uid="SettingsWelcomeDesc" Style="{StaticResource RowDescriptionStyle}" />
+                    </StackPanel>
+                    <Button Grid.Column="2" x:Uid="SettingsWelcomeButton" VerticalAlignment="Center" Click="Welcome_Click" />
+                </Grid>
+            </Border>
+
             <!-- ───────────── About ───────────── -->
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="0,16,0,4">
                 <FontIcon Glyph="&#xE946;" Style="{StaticResource SectionGlyphStyle}" />

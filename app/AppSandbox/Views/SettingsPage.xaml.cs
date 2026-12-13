@@ -151,6 +151,8 @@ public sealed partial class SettingsPage : Page
 
     private void CopyDiagnostics_Click(object sender, RoutedEventArgs e) => HostBridge.Send("copyDiagnostics");
 
+    private void Welcome_Click(object sender, RoutedEventArgs e) => _ = WelcomeDialog.ShowAsync();
+
     private void Document_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.Tag is string which) HostBridge.Send("showDocument", ("which", which));

@@ -954,6 +954,8 @@ static BOOL save_vm_list(void)
             fwprintf(f, L"IsTemplate=1\n");
         if (VM_AT(i).test_mode)
             fwprintf(f, L"TestMode=1\n");
+        if (VM_AT(i).start_without_window)
+            fwprintf(f, L"StartWithoutWindow=1\n");
         if (VM_AT(i).admin_user[0])
             fwprintf(f, L"AdminUser=%s\n", VM_AT(i).admin_user);
         if (VM_AT(i).ssh_enabled)
@@ -1158,6 +1160,8 @@ static void load_vm_list(void)
             vm->is_template = (_wtoi(line + 11) != 0);
         else if (wcsncmp(line, L"TestMode=", 9) == 0)
             vm->test_mode = (_wtoi(line + 9) != 0);
+        else if (wcsncmp(line, L"StartWithoutWindow=", 19) == 0)
+            vm->start_without_window = (_wtoi(line + 19) != 0);
         else if (wcsncmp(line, L"AdminUser=", 10) == 0)
             wcsncpy_s(vm->admin_user, ARRAYSIZE(vm->admin_user), line + 10, _TRUNCATE);
         else if (wcsncmp(line, L"SshEnabled=", 11) == 0)
@@ -3042,7 +3046,9 @@ ASB_API HRESULT asb_vm_start(AsbVm vm, int snap_idx, int branch_idx,
     SnapshotTree *tree = &SNAP_AT(idx);
 
     if (inst->running) { asb_log(L"VM \"%s\" is already running.", inst->name); return S_FALSE; }
-    inst->display_suppressed = FALSE;
+    /* Its window opens by itself once the guest is up, unless the VM is set
+       to start without one (Connect opens it then). */
+    inst->display_suppressed = inst->start_without_window;
     if (resolve_vm_gpu_selection(inst)) save_vm_list();
     if (inst->network_mode != NET_NONE) {
         HRESULT hr = ensure_vm_mac_address(inst);
@@ -3407,6 +3413,14 @@ ASB_API BOOL asb_vm_idd_ready(AsbVm vm)
        the frame service to "check" would itself become the single consumer and
        blank the display, so readiness is a passive read of these latched flags. */
     return inst->agent_online && inst->idd_ready;
+}
+
+ASB_API void asb_vm_set_start_without_window(AsbVm vm, BOOL value)
+{
+    VmInstance *inst = (VmInstance *)vm;
+    if (!inst || inst->start_without_window == value) return;
+    inst->start_without_window = value;
+    save_vm_list();
 }
 
 ASB_API void asb_vm_set_display_suppressed(AsbVm vm, BOOL suppressed)

@@ -63,6 +63,18 @@
                     <StackPanel x:Name="OverviewRows" Spacing="10" />
                 </Border>
 
+                <!-- Starting the VM opens its window (default), or it runs without one until Connect. -->
+                <Border x:Name="StartWindowCard" Style="{StaticResource CardStyle}">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                        <FontIcon Glyph="&#xE7F4;" Style="{StaticResource RowGlyphStyle}" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock x:Uid="VmOpenWindowTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock x:Uid="VmOpenWindowDesc" Style="{StaticResource RowDescriptionStyle}" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="OpenWindowSwitch" x:Uid="VmOpenWindowSwitch" Grid.Column="2" Toggled="OpenWindow_Toggled" />
+                    </Grid>
+                </Border>
+
                 <Border x:Name="FilesCard" Style="{StaticResource CardStyle}">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                         <FontIcon Glyph="&#xE838;" Style="{StaticResource RowGlyphStyle}" />

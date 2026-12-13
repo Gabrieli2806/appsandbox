@@ -34,7 +34,7 @@ public sealed class VmInfo
     public string VmFolder = "", NatIp = "", LastError = "", PendingOp = "";
     public int IconVersion, RamMb, HddGb, CpuCores, GpuMode, NetworkMode, VhdxProgress, SshPort, SshState, CopyProgress;
     public bool HasIso, Running, Starting, ShuttingDown, AgentOnline, IsTemplate, HypervVideoOff, BuildingVhdx, VhdxStaging;
-    public bool InstallComplete, SshEnabled, SshDeployKey, SshKeyDeployed, CopyingDisk, MergingSnapshots, UpdatingTools, GuestToolsOutdated;
+    public bool InstallComplete, SshEnabled, SshDeployKey, SshKeyDeployed, CopyingDisk, MergingSnapshots, UpdatingTools, GuestToolsOutdated, StartWithoutWindow;
 
     // Windows guests only.
     public string DisplayResolution = "adaptive", DisplayCodec = "auto", DisplayVideoCodec = "";
@@ -64,7 +64,7 @@ public sealed class VmInfo
             SshEnabled = e.Bool("sshEnabled"), SshPort = e.Int("sshPort"), SshState = e.Int("sshState"),
             SshDeployKey = e.Bool("sshDeployKey"), SshKeyDeployed = e.Bool("sshKeyDeployed"),
             CopyingDisk = e.Bool("copyingDisk"), CopyProgress = e.Int("copyProgress"),
-            MergingSnapshots = e.Bool("mergingSnapshots"),
+            MergingSnapshots = e.Bool("mergingSnapshots"), StartWithoutWindow = e.Bool("startWithoutWindow"),
             VmFolder = e.Str("vmFolder"), NatIp = e.Str("natIp"), LastError = e.Str("lastError"), PendingOp = e.Str("pendingOp"),
             DisplayResolution = e.Str("displayResolution", "adaptive"), DisplayHz = e.Int("displayHz", 60),
             DisplayDriver = e.Int("displayDriver", -1), DisplayPerformance = e.Bool("displayPerformance"),

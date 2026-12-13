@@ -13,6 +13,8 @@ public sealed class UiSettings
     public string Theme { get; set; } = "System";
     public string Backdrop { get; set; } = "Mica";
     public bool SkipForceStopWarning { get; set; }
+    /// <summary>The quick overview was shown (first start); Settings opens it again.</summary>
+    public bool WelcomeShown { get; set; }
 
     // First used after AppInfo.Initialize (Program.Run), never from a static initializer that runs earlier.
     private static readonly JsonSettingsStore<UiSettings> Store =

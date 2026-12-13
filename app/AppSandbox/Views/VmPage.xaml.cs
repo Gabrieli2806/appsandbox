@@ -78,6 +78,8 @@ public sealed partial class VmPage : Page
         IconImage.Source = image;
         IconImage.Visibility = image is null ? Visibility.Collapsed : Visibility.Visible;
         OsGlyph.Glyph = VmActions.OsGlyph(vm);
+        OpenWindowSwitch.IsOn = !vm.StartWithoutWindow;
+        StartWindowCard.Visibility = vm.IsTemplate ? Visibility.Collapsed : Visibility.Visible;
         OsGlyph.Visibility = image is null ? Visibility.Visible : Visibility.Collapsed;
 
         var primary = VmActions.Primary(vm);
@@ -296,6 +298,12 @@ public sealed partial class VmPage : Page
     {
         if (_updating || Vm is not { } vm || StreamCombo.SelectedItem is not ComboBoxItem { Tag: string mode }) return;
         HostBridge.Send("setPerformanceMode", ("vmId", vm.Id), ("enabled", mode == "performance"));
+    }
+
+    private void OpenWindow_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_updating || Vm is not { } vm) return;
+        HostBridge.Send("setStartWithoutWindow", ("vmId", vm.Id), ("value", !OpenWindowSwitch.IsOn));
     }
 
     private void Codec_SelectionChanged(object sender, SelectionChangedEventArgs e)

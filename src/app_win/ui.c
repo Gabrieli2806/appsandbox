@@ -677,6 +677,7 @@ static void build_vm_json(JsonBuilder *jb, int i)
     jb_bool(jb, L"copyingDisk", v->copying_disk);
     jb_int(jb, L"copyProgress", (int)v->copy_progress);
     jb_bool(jb, L"mergingSnapshots", v->merging_snapshots);
+    jb_bool(jb, L"startWithoutWindow", v->start_without_window);
     {
         wchar_t folder[MAX_PATH], nat_ip[32];
         const wchar_t *note = vm_note_get(v->unique_id), *pending = vm_pending_op(v->unique_id);
@@ -1527,6 +1528,8 @@ static void launch_vm_tick(HWND hwnd)
         ui_alert(L"info", NULL, L"That VM is busy right now; try again in a moment.");
     } else {
         HRESULT hr = asb_vm_start(asb_vm_get(idx), -1, -1, NULL);
+        /* A shortcut asks for the VM's window, also for a VM set to start without one. */
+        if (SUCCEEDED(hr)) asb_vm_set_display_suppressed(asb_vm_get(idx), FALSE);
         if (FAILED(hr)) {
             shell_show(TRUE);
             ui_show_alert(L"The VM could not be started. See the log in App Sandbox.");
@@ -2618,7 +2621,7 @@ static void handle_shell_message(const wchar_t *json)
                 if (sv) vm_note_set(sv->unique_id, text);
             } else {
                 if (captured[0]) ui_alert(L"error", NULL, captured);
-                if (sv && _wcsicmp(sv->os_type, L"Other") == 0)
+                if (sv && _wcsicmp(sv->os_type, L"Other") == 0 && !sv->start_without_window)
                     open_console_when_running(sv->unique_id);   /* no display driver to auto-open */
             }
             send_vm_list();
@@ -2966,6 +2969,14 @@ static void handle_shell_message(const wchar_t *json)
         int vi, si;
         if (json_vm_index(json, &vi) && json_get_int(json, L"snapIndex", &si)) {
             notify_snapshot_failure(L"The snapshot could not be deleted", asb_snap_delete(asb_vm_get(vi), si));
+            send_vm_list();
+        }
+    } else if (wcscmp(action, L"setStartWithoutWindow") == 0) {
+        /* {vmId, value}: starting this VM opens no window (Connect still does). */
+        int vi;
+        BOOL value = FALSE;
+        if (json_vm_index(json, &vi) && json_get_bool(json, L"value", &value)) {
+            asb_vm_set_start_without_window(asb_vm_get(vi), value);
             send_vm_list();
         }
     } else if (wcscmp(action, L"snapFlatten") == 0) {

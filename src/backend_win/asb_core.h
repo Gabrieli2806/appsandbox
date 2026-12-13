@@ -193,6 +193,8 @@ ASB_API BOOL    asb_vm_agent_online(AsbVm vm);
    (it disturbs nothing) and gate display-open on it. */
 ASB_API BOOL    asb_vm_idd_ready(AsbVm vm);
 ASB_API void    asb_vm_set_display_suppressed(AsbVm vm, BOOL suppressed);
+/* Starting the VM opens no window (saved per VM: StartWithoutWindow). */
+ASB_API void    asb_vm_set_start_without_window(AsbVm vm, BOOL value);
 ASB_API BOOL    asb_vm_is_building(AsbVm vm);
 ASB_API DWORD   asb_vm_ram_mb(AsbVm vm);
 ASB_API DWORD   asb_vm_hdd_gb(AsbVm vm);
