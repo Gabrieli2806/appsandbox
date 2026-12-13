@@ -8,6 +8,12 @@ public enum CoreState { Starting, Ready, PrereqMissing, PrereqEnabling, PrereqRe
 public sealed record HostNotice(string Kind, string Title, string Message);
 
 /// <summary>
+/// A question from the host. id "exit": running VMs / operations in progress when exiting (fromClose: the close
+/// button). id "exitTimeout": count VMs (names) did not shut down while exiting. seq goes back with the answer.
+/// </summary>
+public sealed record HostQuestion(string Id, int Seq, int Running, int Busy, bool FromClose, int Count, string Names);
+
+/// <summary>
 /// What the host has told the shell, kept for every page: the VMs, the PC, the
 /// templates, the activity lines. Pages read it and listen to its events; they
 /// never keep copies. Everything here lives on the UI thread.
@@ -65,11 +71,17 @@ public sealed class AppState
     /// <summary>Free space of a folder asked for with getDiskSpace: path, request id, GB (-1 unknown).</summary>
     public event Action<string, int, int>? DiskSpace;
 
-    public event Action<string>? IsoPicked;
-    public event Action<string>? DiskDirectoryPicked;
+    /// <summary>The host asks for the window to be shown, or hidden to the tray (reason "closed": the close button).</summary>
+    public event Action<bool, string>? WindowRequested;
 
-    /// <summary>The host asks for the window to be shown, or hidden to the tray.</summary>
-    public event Action<bool>? WindowRequested;
+    /// <summary>The host asks for the window to be shown on a page ("activity", "settings", "library").</summary>
+    public event Action<string>? PageRequested;
+
+    /// <summary>The host asks the user something and waits for the action "answer" (exit with VMs running…).</summary>
+    public event Action<HostQuestion>? Question;
+
+    /// <summary>The host no longer waits for the answer to that question (its seq).</summary>
+    public event Action<int>? QuestionClosed;
 
     /// <summary>The host has shut down: the process ends.</summary>
     public event Action? ExitRequested;
@@ -151,8 +163,11 @@ public sealed class AppState
             case "document": Document?.Invoke(m.Str("kind"), m.Str("title"), m.Str("message")); break;
             case "vmIcon": VmIcon?.Invoke(m.Str("vmId"), m.Str("data")); break;
             case "diskSpace": DiskSpace?.Invoke(m.Str("path"), m.Int("requestId"), m.Int("freeGb", -1)); break;
-            case "browseResult": IsoPicked?.Invoke(m.Str("path")); break;
-            case "diskDirectoryBrowseResult": DiskDirectoryPicked?.Invoke(m.Str("path")); break;
+            case "question":
+                Question?.Invoke(new(m.Str("id"), m.Int("seq"), m.Int("running"), m.Int("busy"), m.Bool("fromClose"),
+                    m.Int("count"), m.Str("names")));
+                break;
+            case "questionClosed": QuestionClosed?.Invoke(m.Int("seq")); break;
 
             case "exitProgress":
                 Exiting = m.Bool("active");
@@ -167,7 +182,10 @@ public sealed class AppState
                 McpChanged?.Invoke();
                 break;
 
-            case "window": WindowRequested?.Invoke(m.Bool("show")); break;
+            case "window":
+                if (m.Bool("show") && m.Str("page") is { Length: > 0 } page) PageRequested?.Invoke(page);
+                else WindowRequested?.Invoke(m.Bool("show"), m.Str("reason"));
+                break;
             case "exit": ExitRequested?.Invoke(); break;
         }
     }

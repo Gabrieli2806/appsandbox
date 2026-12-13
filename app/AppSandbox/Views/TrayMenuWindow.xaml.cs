@@ -94,7 +94,13 @@ public sealed partial class TrayMenuWindow : Window
             string id = vm.Id;
             VmRows.Children.Add(Item("", Loc.Get("Action_Connect"), usable && !vm.IsTemplate, () => HostBridge.Send("connectIddVm", ("vmId", id))));
             VmRows.Children.Add(Item("", Loc.Get("Action_ShutDown"), usable && !vm.ShuttingDown, () => HostBridge.Send("shutdownVm", ("vmId", id))));
-            VmRows.Children.Add(Item("", Loc.Get("Action_ForceStop"), usable, () => HostBridge.Send("confirmForceStop", ("vmId", id))));
+            var target = vm;
+            VmRows.Children.Add(Item("", Loc.Get("Action_ForceStop"), usable, () =>
+            {
+                // The question is a ContentDialog: the window comes up for it.
+                MainWindow.Current?.BringUp();
+                _ = VmActions.ForceStop(target);
+            }));
         }
 
         // The height follows the rows; before the menu is shown this only sizes it.

@@ -37,6 +37,8 @@ void ui_launch_vm_by_name(const wchar_t *name);
    AsbLogCallback (if any). Thread-safe: can be called from any thread.
    Implemented in asb_core.c (DLL). */
 ASB_API void ui_log(const wchar_t *fmt, ...);
+/* Bring the app window up on a page ("activity", "settings", "library"). */
+void ui_shell_show_page(const wchar_t *page);
 
 /* Get the HINSTANCE used to create the main window.
    Implemented in asb_core.c (DLL). */

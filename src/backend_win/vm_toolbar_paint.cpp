@@ -623,6 +623,49 @@ extern "C" BOOL tbp_paint_dialog(HDC dc, const TbpDialog *dlg, const TbpDialogLa
     return ok;
 }
 
+/* ---- Tooltip: WinUI ToolTip metrics (DIPs) ---- */
+#define TBP_TIP_TEXT_DIP   12.0f
+#define TBP_TIP_MAX_W     320.0f
+#define TBP_TIP_PAD_X       9.0f
+#define TBP_TIP_PAD_TOP     6.0f
+#define TBP_TIP_PAD_BOTTOM  8.0f
+
+extern "C" void tbp_tooltip_size(const wchar_t *text, UINT dpi, int *w, int *h)
+{
+    IDWriteTextFormat *f;
+    float tw = 0.0f, th = 0.0f;
+    if (!dpi) dpi = 96;
+    *w = (int)px(120.0f, dpi);
+    *h = (int)px(28.0f, dpi);
+    if (!ready() || !text || !text[0]) return;
+    f = make_wrapping(px(TBP_TIP_TEXT_DIP, dpi), DWRITE_FONT_WEIGHT_NORMAL);
+    measure_wrapped(f, text, px(TBP_TIP_MAX_W - 2.0f * TBP_TIP_PAD_X, dpi), &tw, &th);
+    SAFE_RELEASE(f);
+    *w = (int)ceilf(tw + 2.0f * px(TBP_TIP_PAD_X, dpi));
+    *h = (int)ceilf(th + px(TBP_TIP_PAD_TOP + TBP_TIP_PAD_BOTTOM, dpi));
+}
+
+extern "C" BOOL tbp_paint_tooltip(HDC dc, int w, int h, UINT dpi, const wchar_t *text)
+{
+    Canvas cv;
+    IDWriteTextFormat *f;
+    BOOL ok;
+    if (!canvas_begin(&cv, dc, w, h)) { canvas_end(&cv, dc, w, h, FALSE); return FALSE; }
+    /* ToolTip on dark: SystemFillColorSolidNeutralBackground (#2C2C2C) and
+       the text at TextFillColorPrimary; the window's own corners and shadow
+       come from DWM (small rounded corners). */
+    cv.rt->Clear(rgba(0x2C2C2C, 1.0f));
+    f = make_wrapping(px(TBP_TIP_TEXT_DIP, dpi), DWRITE_FONT_WEIGHT_NORMAL);
+    cv.brush->SetColor(rgba(0xFFFFFF, 1.0f));
+    if (f && text)
+        cv.rt->DrawText(text, (UINT32)wcslen(text), f,
+                        D2D1::RectF(px(TBP_TIP_PAD_X, dpi), px(TBP_TIP_PAD_TOP, dpi),
+                                    (float)w - px(TBP_TIP_PAD_X, dpi), (float)h), cv.brush);
+    ok = canvas_end(&cv, dc, w, h, TRUE);
+    SAFE_RELEASE(f);
+    return ok;
+}
+
 extern "C" UINT32 tbp_accent_color(void)
 {
     /* AccentPalette: eight RGBA entries from lightest to darkest; [1] is

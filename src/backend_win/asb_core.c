@@ -351,7 +351,9 @@ static void stop_template_copies(void)
 }
 
 static wchar_t g_last_iso_path[MAX_PATH] = { 0 };
-static BOOL g_suppress_tray_warn = FALSE;
+/* Closing the window hides App Sandbox in the notification area (TRUE, the
+   default) or asks what to do (FALSE: SuppressTrayWarn=0 in vms.cfg). */
+static BOOL g_suppress_tray_warn = TRUE;
 static BOOL g_auto_update_tools = TRUE;
 /* VM window preferences (Settings > VM windows). */
 static BOOL g_viewer_title_stats = TRUE;   /* resolution, FPS, codec in the title */
@@ -891,14 +893,14 @@ static BOOL save_vm_list(void)
         return FALSE;
     }
 
-    if (g_last_iso_path[0] != L'\0' || g_suppress_tray_warn || !g_auto_update_tools ||
+    if (g_last_iso_path[0] != L'\0' || !g_suppress_tray_warn || !g_auto_update_tools ||
         !g_viewer_title_stats || !g_viewer_toolbar || g_viewer_renderer != 11 ||
         g_mcp_enabled || g_mcp_read_only) {
         fwprintf(f, L"[Settings]\n");
         if (g_last_iso_path[0] != L'\0')
             fwprintf(f, L"LastIsoPath=%s\n", g_last_iso_path);
-        if (g_suppress_tray_warn)
-            fwprintf(f, L"SuppressTrayWarn=1\n");
+        if (!g_suppress_tray_warn)
+            fwprintf(f, L"SuppressTrayWarn=0\n");
         if (!g_auto_update_tools)
             fwprintf(f, L"AutoUpdateGuestTools=0\n");
         if (!g_viewer_title_stats)

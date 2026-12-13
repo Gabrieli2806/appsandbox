@@ -66,6 +66,23 @@ public static class VmActions
 
     public static void ShutDown(VmInfo vm) => HostBridge.Send("shutdownVm", ("vmId", vm.Id));
 
+    /// <summary>Export into a folder the user picks (a &lt;name&gt;.asbvm folder is made there).</summary>
+    public static async Task Export(VmInfo vm)
+    {
+        if (await Pickers.Folder() is { } folder) HostBridge.Send("exportVm", ("vmId", vm.Id), ("path", folder));
+    }
+
+    public static async Task ChangeIcon(VmInfo vm)
+    {
+        if (await Pickers.File(".png", ".ico") is { } image) HostBridge.Send("setVmIcon", ("vmId", vm.Id), ("path", image));
+    }
+
+    /// <summary>An App Sandbox export (its vm.json, or a VM folder's disk.vhdx) or any .vhdx.</summary>
+    public static async Task Import()
+    {
+        if (await Pickers.File(".json", ".vhdx") is { } source) HostBridge.Send("importVm", ("path", source));
+    }
+
     public static async Task ForceStop(VmInfo vm)
     {
         if (vm.IsTemplate)
@@ -137,13 +154,13 @@ public static class VmActions
         if (!vm.IsTemplate) Add(Loc.Get("Menu_Snapshots"), "", !busy, () => MainWindow.Current?.OpenVm(vm.Id, "snapshots"));
         menu.Items.Add(new MenuFlyoutSeparator());
 
-        Add(Loc.Get("Menu_Export"), "", !running && !busy && !vm.IsTemplate, () => HostBridge.Send("exportVm", ("vmId", vm.Id)));
+        Add(Loc.Get("Menu_Export"), "", !running && !busy && !vm.IsTemplate, () => _ = Export(vm));
         if (vm.IsOther && vm.HasIso)
             Add(Loc.Get("Menu_RemoveIso"), "", !running && !busy, () => HostBridge.Send("ejectIso", ("vmId", vm.Id)));
 
         if (!vm.IsTemplate)
         {
-            Add(Loc.Get("Menu_ChangeIcon"), "", true, () => HostBridge.Send("setVmIcon", ("vmId", vm.Id)));
+            Add(Loc.Get("Menu_ChangeIcon"), "", true, () => _ = ChangeIcon(vm));
             if (vm.IconVersion != 0) Add(Loc.Get("Menu_DefaultIcon"), "", true, () => HostBridge.Send("clearVmIcon", ("vmId", vm.Id)));
             Add(Loc.Get("Menu_DesktopShortcut"), "", true, () => HostBridge.Send("createShortcut", ("vmId", vm.Id), ("where", "desktop")));
             Add(Loc.Get("Menu_StartMenu"), "", true, () => HostBridge.Send("createShortcut", ("vmId", vm.Id), ("where", "start")));

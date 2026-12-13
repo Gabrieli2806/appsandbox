@@ -18,6 +18,9 @@ public sealed partial class MainWindow : Window
 
     private readonly nint _hwnd;
     private readonly TrayIcon _tray;
+    private bool _closedTipShown;
+    private ContentDialog? _question;
+    private int _questionSeq;
     private readonly TrayMenuHost _trayMenu;
     private readonly DispatcherTimer _noticeTimer = new() { Interval = TimeSpan.FromSeconds(7) };
     private bool _allowClose, _selectingWithoutNavigation;
@@ -78,7 +81,20 @@ public sealed partial class MainWindow : Window
         S.Notice += ShowNotice;
         S.Alert += notice => _ = Dialogs.Alert(notice);
         S.Document += (kind, title, text) => _ = Dialogs.Document(kind, title, text);
-        S.WindowRequested += show => { if (show) ShowPage(CurrentPageTag(), navigate: false); else HideToTray(); };
+        S.WindowRequested += (show, reason) =>
+        {
+            if (show) { ShowPage(CurrentPageTag(), navigate: false); return; }
+            HideToTray();
+            // The close button hid the window: say once where App Sandbox went.
+            if (reason == "closed" && !_closedTipShown)
+            {
+                _closedTipShown = true;
+                _tray.ShowBalloon("App Sandbox", Loc.Get("Tray_StillRunning"), false);
+            }
+        };
+        S.PageRequested += page => ShowPage(page);
+        S.Question += question => _ = AskAsync(question);
+        S.QuestionClosed += seq => { if (_question is { } open && _questionSeq == seq) open.Hide(); };
         S.ExitRequested += ExitNow;
 
         _selectingWithoutNavigation = true;
@@ -166,6 +182,9 @@ public sealed partial class MainWindow : Window
         ActivityPage => "activity",
         _ => "library",
     };
+
+    /// <summary>Brings the window back from the tray or from behind other windows, on the page it shows.</summary>
+    public void BringUp() => ShowPage(CurrentPageTag(), navigate: false);
 
     /// <summary>Brings the window back from the tray or from behind other windows, on the page asked for.</summary>
     public void ShowPage(string page, bool navigate = true)
@@ -261,12 +280,70 @@ public sealed partial class MainWindow : Window
         if (!AppWindow.IsVisible) _tray.ShowBalloon("App Sandbox", notice.Message, notice.Kind is "error" or "warning");
     }
 
+    // ---------------------------------------------------------------- Questions from the host
+
+    /// <summary>
+    /// A question the host waits on (exiting with VMs running, VMs that did not shut down). The window comes
+    /// up first: tray Quit asks it while the window is hidden, and a ContentDialog needs it on screen.
+    /// </summary>
+    private async Task AskAsync(HostQuestion q)
+    {
+        ShowPage(CurrentPageTag(), navigate: false);
+
+        var body = new StackPanel { Spacing = 12 };
+        var dialog = new ContentDialog { Content = body, CloseButtonText = Loc.Get("Common_Cancel") };
+        CheckBox? always = null;
+        Func<ContentDialogResult, string> choice;
+
+        if (q.Id == "exitTimeout")
+        {
+            dialog.Title = q.Count == 1 ? Loc.Get("ExitTimeout_TitleOne") : Loc.GetFormat("ExitTimeout_Title", q.Count);
+            body.Children.Add(Text(Loc.GetFormat("ExitTimeout_Message", q.Names)));
+            dialog.PrimaryButtonText = Loc.Get("ExitTimeout_Force");
+            dialog.SecondaryButtonText = Loc.Get("ExitTimeout_Wait");
+            dialog.CloseButtonText = Loc.Get("ExitTimeout_DontExit");
+            dialog.DefaultButton = ContentDialogButton.Secondary;
+            choice = r => r switch { ContentDialogResult.Primary => "force", ContentDialogResult.Secondary => "wait", _ => "cancel" };
+        }
+        else
+        {
+            dialog.Title = q.Running == 1 ? Loc.Get("Exit_RunningTitleOne")
+                : q.Running > 1 ? Loc.GetFormat("Exit_RunningTitle", q.Running)
+                : Loc.Get("Exit_BusyTitle");
+            if (q.Running > 0) body.Children.Add(Text(Loc.Get("Exit_RunningMessage")));
+            if (q.Busy > 0) body.Children.Add(Text(Loc.Plural("Exit_BusyMessage", q.Busy)));
+            if (q.FromClose && q.Running > 0 && q.Busy == 0)
+            {
+                always = new CheckBox { Content = Loc.Get("Exit_AlwaysTray") };
+                body.Children.Add(always);
+            }
+            dialog.PrimaryButtonText = Loc.Get("Exit_KeepInTray");
+            dialog.SecondaryButtonText = Loc.Get(q.Running > 0 ? "Exit_ShutDown" : "Exit_Anyway");
+            dialog.DefaultButton = ContentDialogButton.Primary;
+            choice = r => r switch
+            {
+                ContentDialogResult.Primary => "tray",
+                ContentDialogResult.Secondary => q.Running > 0 ? "shutdown" : "exitNow",
+                _ => "cancel",
+            };
+        }
+
+        _question = dialog;
+        _questionSeq = q.Seq;
+        var result = await Dialogs.ShowAsync(dialog);
+        if (_question == dialog) _question = null;
+        HostBridge.Send("answer", ("id", q.Id), ("seq", q.Seq), ("choice", choice(result)),
+            ("dontAsk", always?.IsChecked == true));
+
+        static TextBlock Text(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
+    }
+
     // ---------------------------------------------------------------- Closing
 
     /// <summary>
-    /// Closing the window never ends the app by itself: ending the process
-    /// turns every VM off. The host decides with the user (keep running in the
-    /// tray, shut the VMs down first, or exit) and answers with "window" or "exit".
+    /// Closing the window never ends the app by itself: ending the process turns every VM off. By default
+    /// the close button hides it in the tray; with "Ask what to do" in Settings the host asks (keep running
+    /// in the tray, shut the VMs down first, or exit). It answers with "window", "question" or "exit".
     /// </summary>
     private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {

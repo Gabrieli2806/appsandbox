@@ -359,9 +359,9 @@ Its disk image is deleted permanently.</value></data>
   <data name="SettingsSubtitle.Text" xml:space="preserve"><value>How App Sandbox looks and behaves</value></data>
   <data name="SettingsAppearanceSection.Text" xml:space="preserve"><value>APPEARANCE</value></data>
   <data name="SettingsSystemSection.Text" xml:space="preserve"><value>SYSTEM</value></data>
-  <data name="SettingsCloseTitle.Text" xml:space="preserve"><value>When closing the window with VMs running</value></data>
-  <data name="SettingsCloseDesc.Text" xml:space="preserve"><value>Exiting App Sandbox turns its VMs off; in the notification area they keep running</value></data>
-  <data name="CloseAsk.Content" xml:space="preserve"><value>Ask every time</value></data>
+  <data name="SettingsCloseTitle.Text" xml:space="preserve"><value>When closing the window</value></data>
+  <data name="SettingsCloseDesc.Text" xml:space="preserve"><value>In the notification area App Sandbox and its VMs keep running. Quit it from the tray icon.</value></data>
+  <data name="CloseAsk.Content" xml:space="preserve"><value>Ask what to do</value></data>
   <data name="CloseTray.Content" xml:space="preserve"><value>Keep running in the tray</value></data>
   <data name="SettingsVmSection.Text" xml:space="preserve"><value>VIRTUAL MACHINES</value></data>
   <data name="SettingsAutoUpdateTitle.Text" xml:space="preserve"><value>Update guest components automatically</value></data>
@@ -411,4 +411,25 @@ Its disk image is deleted permanently.</value></data>
 
 It can take several minutes and needs free space for a second copy of the disk while it works. Nothing is deleted until the new disk is complete.</value></data>
   <data name="Snap_FlattenConfirm" xml:space="preserve"><value>Keep only this state</value></data>
+  <data name="Tray_StillRunning" xml:space="preserve"><value>App Sandbox is still running here. Quit it from this icon.</value></data>
+  <data name="Exit_RunningTitleOne" xml:space="preserve"><value>A VM is still running</value></data>
+  <data name="Exit_RunningTitle" xml:space="preserve"><value>{0} VMs are still running</value></data>
+  <data name="Exit_BusyTitle" xml:space="preserve"><value>A VM operation is still in progress</value></data>
+  <data name="Exit_RunningMessage" xml:space="preserve"><value>Exiting App Sandbox turns its VMs off. Shut them down first so the apps and files open in them are saved.</value></data>
+  <data name="Exit_BusyMessage_One" xml:space="preserve"><value>1 VM is being created, started, imported, exported or updated. Exiting stops that work and can leave an incomplete VM behind.</value></data>
+  <data name="Exit_BusyMessage" xml:space="preserve"><value>{0} VMs are being created, started, imported, exported or updated. Exiting stops that work and can leave an incomplete VM behind.</value></data>
+  <data name="Exit_KeepInTray" xml:space="preserve"><value>Keep running in the tray</value></data>
+  <data name="Exit_ShutDown" xml:space="preserve"><value>Shut down VMs and exit</value></data>
+  <data name="Exit_Anyway" xml:space="preserve"><value>Exit anyway</value></data>
+  <data name="Exit_AlwaysTray" xml:space="preserve"><value>Always keep running in the tray when I close the window</value></data>
+  <data name="ExitTimeout_TitleOne" xml:space="preserve"><value>A VM has not shut down</value></data>
+  <data name="ExitTimeout_Title" xml:space="preserve"><value>{0} VMs have not shut down</value></data>
+  <data name="ExitTimeout_Message" xml:space="preserve"><value>Still running: {0}
+
+A VM may be waiting for an app inside it to close, or it has no guest agent to receive the request. Force stop turns it off at once; unsaved work in it is lost.</value></data>
+  <data name="ExitTimeout_Force" xml:space="preserve"><value>Force stop and exit</value></data>
+  <data name="ExitTimeout_Wait" xml:space="preserve"><value>Keep waiting</value></data>
+  <data name="ExitTimeout_DontExit" xml:space="preserve"><value>Don't exit</value></data>
+  <data name="ServiceRunning_Title" xml:space="preserve"><value>App Sandbox is already running</value></data>
+  <data name="ServiceRunning_Message" xml:space="preserve"><value>App Sandbox is running as the headless service. Stop it before opening the app window.</value></data>
 </root>

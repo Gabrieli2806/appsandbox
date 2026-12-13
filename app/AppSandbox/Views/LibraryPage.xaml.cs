@@ -196,7 +196,7 @@ public sealed partial class LibraryPage : Page
 
     private void New_Click(object sender, RoutedEventArgs e) => _ = CreateVmDialog.ShowAsync();
 
-    private void Import_Click(object sender, RoutedEventArgs e) => HostBridge.Send("importVm");
+    private void Import_Click(object sender, RoutedEventArgs e) => _ = VmActions.Import();
 
     private async void Prereq_Click(object sender, RoutedEventArgs e)
     {

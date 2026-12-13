@@ -359,9 +359,9 @@ Su imagen de disco se elimina de forma permanente.</value></data>
   <data name="SettingsSubtitle.Text" xml:space="preserve"><value>Cómo se ve y se comporta App Sandbox</value></data>
   <data name="SettingsAppearanceSection.Text" xml:space="preserve"><value>APARIENCIA</value></data>
   <data name="SettingsSystemSection.Text" xml:space="preserve"><value>SISTEMA</value></data>
-  <data name="SettingsCloseTitle.Text" xml:space="preserve"><value>Al cerrar la ventana con VM en ejecución</value></data>
-  <data name="SettingsCloseDesc.Text" xml:space="preserve"><value>Salir de App Sandbox apaga sus VM; en el área de notificación siguen en ejecución</value></data>
-  <data name="CloseAsk.Content" xml:space="preserve"><value>Preguntar siempre</value></data>
+  <data name="SettingsCloseTitle.Text" xml:space="preserve"><value>Al cerrar la ventana</value></data>
+  <data name="SettingsCloseDesc.Text" xml:space="preserve"><value>En el área de notificación App Sandbox y sus VM siguen funcionando. Se cierra desde el icono de la bandeja.</value></data>
+  <data name="CloseAsk.Content" xml:space="preserve"><value>Preguntar qué hacer</value></data>
   <data name="CloseTray.Content" xml:space="preserve"><value>Seguir en la bandeja</value></data>
   <data name="SettingsVmSection.Text" xml:space="preserve"><value>MÁQUINAS VIRTUALES</value></data>
   <data name="SettingsAutoUpdateTitle.Text" xml:space="preserve"><value>Actualizar automáticamente los componentes del invitado</value></data>
@@ -411,4 +411,25 @@ Su imagen de disco se elimina de forma permanente.</value></data>
 
 Puede tardar varios minutos y necesita espacio libre para una segunda copia del disco mientras trabaja. No se elimina nada hasta que el disco nuevo está completo.</value></data>
   <data name="Snap_FlattenConfirm" xml:space="preserve"><value>Dejar solo este estado</value></data>
+  <data name="Tray_StillRunning" xml:space="preserve"><value>App Sandbox sigue abierta aquí. Ciérrala desde este icono.</value></data>
+  <data name="Exit_RunningTitleOne" xml:space="preserve"><value>Una VM sigue encendida</value></data>
+  <data name="Exit_RunningTitle" xml:space="preserve"><value>{0} VM siguen encendidas</value></data>
+  <data name="Exit_BusyTitle" xml:space="preserve"><value>Una operación con una VM sigue en curso</value></data>
+  <data name="Exit_RunningMessage" xml:space="preserve"><value>Al salir de App Sandbox se apagan sus VM. Apágalas antes para que se guarden las apps y los archivos abiertos en ellas.</value></data>
+  <data name="Exit_BusyMessage_One" xml:space="preserve"><value>1 VM se está creando, iniciando, importando, exportando o actualizando. Salir detiene ese trabajo y puede dejar una VM incompleta.</value></data>
+  <data name="Exit_BusyMessage" xml:space="preserve"><value>{0} VM se están creando, iniciando, importando, exportando o actualizando. Salir detiene ese trabajo y puede dejar una VM incompleta.</value></data>
+  <data name="Exit_KeepInTray" xml:space="preserve"><value>Seguir en la bandeja</value></data>
+  <data name="Exit_ShutDown" xml:space="preserve"><value>Apagar las VM y salir</value></data>
+  <data name="Exit_Anyway" xml:space="preserve"><value>Salir de todos modos</value></data>
+  <data name="Exit_AlwaysTray" xml:space="preserve"><value>Seguir siempre en la bandeja al cerrar la ventana</value></data>
+  <data name="ExitTimeout_TitleOne" xml:space="preserve"><value>Una VM no se ha apagado</value></data>
+  <data name="ExitTimeout_Title" xml:space="preserve"><value>{0} VM no se han apagado</value></data>
+  <data name="ExitTimeout_Message" xml:space="preserve"><value>Siguen encendidas: {0}
+
+Una VM puede estar esperando a que se cierre una app dentro de ella, o no tiene agente para recibir la orden. Forzar el apagado la apaga al momento; se pierde lo que no esté guardado en ella.</value></data>
+  <data name="ExitTimeout_Force" xml:space="preserve"><value>Forzar apagado y salir</value></data>
+  <data name="ExitTimeout_Wait" xml:space="preserve"><value>Seguir esperando</value></data>
+  <data name="ExitTimeout_DontExit" xml:space="preserve"><value>No salir</value></data>
+  <data name="ServiceRunning_Title" xml:space="preserve"><value>App Sandbox ya está en marcha</value></data>
+  <data name="ServiceRunning_Message" xml:space="preserve"><value>App Sandbox está en marcha como servicio sin ventana. Detenlo antes de abrir la ventana de la app.</value></data>
 </root>

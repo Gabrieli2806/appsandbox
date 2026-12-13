@@ -43,8 +43,11 @@ public static class Program
             case HostBridge.BeginResult.Headless:
                 return HostBridge.RunHeadless();
             case HostBridge.BeginResult.HandedOver:
-            case HostBridge.BeginResult.ServiceRunning:
                 return 0;
+            case HostBridge.BeginResult.ServiceRunning:
+                // The headless service holds the lock: say so in a window, start nothing else.
+                App.ServiceRunning = true;
+                break;
             case HostBridge.BeginResult.RunForVm:
                 // A VM shortcut: the VM's window is what was asked for.
                 App.StartInTray = true;

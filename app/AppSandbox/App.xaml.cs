@@ -7,6 +7,9 @@ public partial class App : Application
     /// <summary>Started by a VM shortcut: the manager's window stays out of the way.</summary>
     public static bool StartInTray { get; set; }
 
+    /// <summary>The headless service is running: only a window that says so, no host.</summary>
+    public static bool ServiceRunning { get; set; }
+
     private MainWindow? _window;
 
     public App()
@@ -27,6 +30,11 @@ public partial class App : Application
     {
         // One instance only: Program.Main has already handed a second launch
         // over to the first (the host's lock is machine-wide).
+        if (ServiceRunning)
+        {
+            Views.ServiceRunningWindow.ShowAndExit();
+            return;
+        }
         _window = new MainWindow();
         if (!StartInTray) _window.Activate();
     }

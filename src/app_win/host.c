@@ -376,10 +376,7 @@ ASB_HOST_API int __stdcall asb_host_begin(void)
            window instead of refusing to open. */
         if (g_launch_vm[0] ? send_vm_to_running_instance(g_launch_vm) : show_running_instance())
             return ASB_HOST_HANDED_OVER;
-        MessageBoxW(NULL,
-            L"AppSandbox is already running as the headless service. "
-            L"Stop it before opening the app window.",
-            L"App Sandbox", MB_ICONINFORMATION | MB_OK);
+        /* The shell says so in a WinUI window (App.ServiceRunning). */
         return ASB_HOST_SERVICE_RUNNING;
     }
     return g_launch_vm[0] ? ASB_HOST_RUN_FOR_VM : ASB_HOST_RUN;

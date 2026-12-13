@@ -187,8 +187,14 @@ Input types 0–14: mouse, keys, keyboard/mouse version queries, `SET_DISPLAY`
   read from the window's HMENUs (the More menu is the system menu without
   the `SC_*` window commands), drawn by `tbp_paint_menu`, modal like
   `TrackPopupMenu` (own message loop on the window thread, mouse capture,
-  keyboard navigation, cascading submenus). The title-bar menu itself stays
-  the native one (dark).
+  keyboard navigation, cascading submenus). The title-bar menu (right-click
+  on the title or the icon, Alt+Space) is the same flyout with the window
+  commands added (`idd_title_menu`, `fly_window_cmds`). Tooltips are drawn
+  too (`tbp_paint_tooltip`, `idd_tip_proc`), and questions are `idd_dialog`
+  (section 6c). The window's log lines go to App Sandbox's log as
+  `[VM name] ...` and "Show log" opens the Activity page
+  (`ui_shell_show_page`); there is no separate log window. Nothing in this
+  window is a comctl32 control or a system message box.
 - Per-VM settings: `display_settings.json` beside the VHDX (`resolution`,
   `refreshHz`, `streamMode`, `codec`, `bitrateMbps`, clipboard/hotkey flags).
 - Global settings: `[Settings]` in `%ProgramData%\AppSandbox\vms.cfg`
@@ -329,42 +335,54 @@ callback)` and `asb_host_command(json)`.
   `handle_shell_message` in `ui.c` (one `else if` per action). Never called
   synchronously from a XAML handler: a command can wait on HCS or open a
   dialog, and both dispatch messages. Actions: `uiReady`, `createVm`,
-  `startVm`, `shutdownVm`, `stopVm`, `confirmForceStop`, `connectIddVm`,
+  `startVm`, `shutdownVm`, `stopVm`, `connectIddVm`,
   `sshConnect`, `deleteVm`, `deleteTemplate`, `editVm`, `setDisplayMode`,
   `setVideoCodec`, `setVideoBitrate`, `setPerformanceMode`, `ejectIso`,
-  `getVmIcon`, `setVmIcon`, `clearVmIcon`, `createShortcut`,
-  `updateGuestTools`, `exportVm`, `importVm`, `snapTake`, `snapDelete`,
+  `getVmIcon`, `setVmIcon {path}`, `clearVmIcon`, `createShortcut`,
+  `updateGuestTools`, `exportVm {path}`, `importVm {path}`, `snapTake`, `snapDelete`,
   `snapDeleteBranch`, `snapRename`, `snapFlatten` (keep only the current
   state: `asb_snap_flatten` copies the disk chain into one new disk with
   `vhdx_copy`, like an export, and only when that is complete and checked
   puts it in place of `disk.vhdx` and deletes every snapshot and branch;
   `mergingSnapshots` in the VM's JSON while it runs), `setViewerPrefs`,
   `setAutoUpdateGuestTools`, `setCloseBehavior`, `getMcpStatus`,
-  `setMcpEnabled`, `setMcpReadOnly`, `getDiskSpace`, `browseDiskDirectory`,
-  `browseImage`, `enableFeature`, `enableFeatureReboot`, `openFolder`,
+  `setMcpEnabled`, `setMcpReadOnly`, `getDiskSpace`, `enableFeature`,
+  `enableFeatureReboot`, `showActivity`, `answer {id, seq, choice, dontAsk}`
+  (to a `question`), `openFolder`,
   `openVmFolder`, `copyVmPath`, `copyDiagnostics`, `openLink`,
   `showDocument`, `dismissVmError`, `cancelExit`, and `requestExit
-  {fromClose}` (the window's close button or Quit in the tray: the host
-  decides with the user what happens to running VMs).
+  {fromClose}` (the window's close button or Quit in the tray). The close
+  button only hides the window in the tray (`SuppressTrayWarn`, default on;
+  `SuppressTrayWarn=0` in `vms.cfg` = "Ask what to do"); Quit, or the close
+  button in "ask" mode, makes the host ask what happens to running VMs.
 - **Host → shell**: `ui_bridge_post(json)` → the callback → the shell copies
   the text and handles it from its dispatcher queue (`AppState.OnMessage`).
   Types: `vmListChanged {vms, hostInfo}`, `fullState`, `hostInfo`,
   `templates`, `coreLoading`, `coreReady`, `prereqRequired`, `prereqReboot`,
   `prereqProgress`, `prereqResult`, `log`, `alert`, `notice`, `createResult`,
-  `document`, `vmIcon`, `diskSpace`, `browseResult`,
-  `diskDirectoryBrowseResult`, `exitProgress`, `mcpStatus`, `window {show}`
-  (show the window, or hide it to the tray) and `exit` (the host has shut
+  `document`, `vmIcon`, `diskSpace`, `exitProgress`, `mcpStatus`,
+  `question {id, seq, ...}` / `questionClosed {seq}` (exit with VMs running,
+  VMs that did not shut down: the host posts the question and acts on the
+  `answer` whose seq matches; Windows ending the session closes it), `window
+  {show, reason, page}` (show the window, on a page, or hide it to the tray;
+  reason "closed" = the close button, the shell says once where it went) and
+  `exit` (the host has shut
   down: the process ends). Per-VM fields are built in `build_vm_json`, host
   fields in `build_host_info_json`; `VmInfo.Parse` / `HostInfo.Parse` read
   them.
 - **Adding something**: add the field or action in C, read it in `Models/`,
   show it in a page. Pages listen to `AppState` events in `Loaded` and stop
   in `Unloaded`; they keep no copy of the state.
-- **Dialogs**: file and folder pickers and the exit questions are native
-  (`ui.c`, owned by the shell's window: WinRT pickers do not work elevated).
-  Everything else is a `ContentDialog` through `Dialogs.ShowAsync`, which
-  queues them (WinUI shows one at a time), so never open one from inside
-  another: use a flyout.
+- **Dialogs**: everything is WinUI. Questions are `ContentDialog`s through
+  `Dialogs.ShowAsync`, which queues them (WinUI shows one at a time), so
+  never open one from inside another: use a flyout; the host's own questions
+  arrive as `question` messages (`MainWindow.AskAsync` brings the window up
+  first: a ContentDialog needs it on screen). File and folder pickers are the
+  Windows App SDK's `Microsoft.Windows.Storage.Pickers` (`Services/Pickers.cs`),
+  which work elevated, unlike `Windows.Storage.Pickers`; the shell sends the
+  path with the action. The host shows no dialog of its own. When the
+  headless service holds the lock, the shell shows `ServiceRunningWindow`
+  instead of starting the host.
 - **Design**: the shell follows the owner's other WinUI apps (GCapture,
   InputMapper, GMic, GDeck) through their shared library, the `G2806.Common`
   package: its styles (merged in `App.xaml`: `PageIconTileStyle`, `CardStyle`,
@@ -571,6 +589,15 @@ the contract shared by the owner's apps (`..\CLAUDE.md`, section "MCP", and `..\
   rumble back channel (needs a host reader on ch3), PlayStation controllers
   (host HID/GameInput), stats overlay (FPS, encode/decode time, bit rate).
 - Secure shared folders (read-only or allow-listed).
+- USB passthrough only while it is used (owner's request): set the usbipd
+  service to start on demand, start it in `vm_usb_attach` and stop it when
+  no device is bound (`vm_usb_release_all` / `release_idle`); in the guest,
+  disable the USBip virtual host controller while nothing is attached. Both
+  programs stay installed; only what runs changes.
+- MCP tools for USB passthrough (`list_usb_devices`, `attach_usb`,
+  `detach_usb` over `vm_usb.c`), so an agent can plug a device into a test
+  VM. With no token on the endpoint any local program could then take the
+  PC's USB devices: decide whether attach needs a confirmation in the app.
 - Start with Windows: the other apps use a `windows.startupTask`; an
   elevated app is not started that way (Windows shows no UAC prompt at
   sign-in), so it needs a scheduled task with highest privileges.

@@ -244,6 +244,38 @@ static void shell_show(BOOL show)
                         : L"{\"type\":\"window\",\"show\":false}");
 }
 
+/* The close button hid the window: the shell says once where App Sandbox went. */
+static void shell_hide_closed(void)
+{
+    ui_bridge_post(L"{\"type\":\"window\",\"show\":false,\"reason\":\"closed\"}");
+}
+
+/* Bring the shell's window up on a page ("activity", "settings", "library"). */
+void ui_shell_show_page(const wchar_t *page)
+{
+    wchar_t buf[128];
+    swprintf_s(buf, ARRAYSIZE(buf), L"{\"type\":\"window\",\"show\":true,\"page\":\"%s\"}", page);
+    ui_bridge_post(buf);
+}
+
+/* ---- Questions for the user, asked by the shell (WinUI ContentDialog) ----
+   The host posts {type:"question", id, seq, ...} and goes on; the shell
+   answers with the action "answer" {id, seq, choice, dontAsk}. One question
+   is open at a time; an answer whose seq is not the open question's (it was
+   closed meanwhile, e.g. Windows is ending the session) is ignored. */
+static unsigned g_question_seq;
+static BOOL     g_question_open;
+static BOOL     g_question_from_close;
+
+static void question_close(void)
+{
+    wchar_t buf[96];
+    if (!g_question_open) return;
+    g_question_open = FALSE;
+    swprintf_s(buf, ARRAYSIZE(buf), L"{\"type\":\"questionClosed\",\"seq\":%u}", g_question_seq);
+    ui_bridge_post(buf);
+}
+
 /* ---- Safe display teardown ---- */
 
 static void safe_destroy_rdp(int idx)
@@ -986,14 +1018,6 @@ static void send_templates(void)
     jb_array_end(&jb);
     jb_object_end(&jb);
     ui_bridge_post(buf);
-}
-
-static int CALLBACK disk_folder_browse_callback(HWND hwnd, UINT message, LPARAM lp, LPARAM data)
-{
-    (void)lp;
-    if (message == BFFM_INITIALIZED && data)
-        SendMessageW(hwnd, BFFM_SETSELECTIONW, TRUE, data);
-    return 0;
 }
 
 static void send_full_state(void)
@@ -1880,7 +1904,15 @@ static void exit_cancel(HWND hwnd)
 static void exit_begin(HWND hwnd, BOOL for_session)
 {
     if (g_exit_waiting) {
-        if (for_session) g_exit_for_session = TRUE;
+        if (for_session) {
+            g_exit_for_session = TRUE;
+            /* "VMs have not shut down" may be open with the timer stopped:
+               Windows is not waiting for an answer. */
+            if (g_question_open) {
+                question_close();
+                SetTimer(hwnd, IDT_EXIT_WAIT, 1000, NULL);
+            }
+        }
         return;
     }
     g_exit_waiting = TRUE;
@@ -1895,18 +1927,18 @@ static void exit_begin(HWND hwnd, BOOL for_session)
     if (exit_may_run()) exit_tick(hwnd);   /* otherwise the first tick does it */
 }
 
-/* Some VMs did not stop in time, or could not be asked to. */
+/* Some VMs did not stop in time, or could not be asked to: the shell asks
+   whether to force them off, keep waiting or not exit. */
 static void exit_timeout(HWND hwnd, const UINT64 *ids, int n)
 {
-    wchar_t names[1024] = L"", content[1500], instruction[96];
-    TASKDIALOGCONFIG tdc;
-    TASKDIALOG_BUTTON buttons[3];
-    int i, btn = 0;
-    HRESULT hr;
+    wchar_t names[1024] = L"", *buf;
+    JsonBuilder jb;
+    int i;
 
     /* Windows is ending the session: whatever still runs is turned off with
        the app now. */
     if (g_exit_for_session) { exit_finish(hwnd); return; }
+    if (g_question_open) return;
 
     KillTimer(hwnd, IDT_EXIT_WAIT);
     for (i = 0; i < n; i++) {
@@ -1915,36 +1947,32 @@ static void exit_timeout(HWND hwnd, const UINT64 *ids, int n)
         if (names[0]) wcsncat_s(names, ARRAYSIZE(names), L", ", _TRUNCATE);
         wcsncat_s(names, ARRAYSIZE(names), v->name, _TRUNCATE);
     }
-    _snwprintf_s(content, ARRAYSIZE(content), _TRUNCATE,
-        L"Still running: %s\n\nA VM may be waiting for an app inside it to close, or it has no "
-        L"guest agent to receive the request. Force stop turns it off at once; unsaved work in "
-        L"it is lost.", names);
-    if (n == 1) wcscpy_s(instruction, ARRAYSIZE(instruction), L"A VM has not shut down");
-    else swprintf_s(instruction, ARRAYSIZE(instruction), L"%d VMs have not shut down", n);
+    buf = (wchar_t *)malloc(4096 * sizeof(wchar_t));
+    if (!buf) { exit_cancel(hwnd); return; }
+    g_question_open = TRUE;
+    g_question_seq++;
+    jb_init(&jb, buf, 4096);
+    jb_object_begin(&jb);
+    jb_string(&jb, L"type", L"question");
+    jb_string(&jb, L"id", L"exitTimeout");
+    jb_int(&jb, L"seq", (int)g_question_seq);
+    jb_int(&jb, L"count", n);
+    jb_string(&jb, L"names", names);
+    jb_object_end(&jb);
+    ui_bridge_post(buf);
+    free(buf);
+}
 
-    buttons[0].nButtonID = 100; buttons[0].pszButtonText = L"Force stop and exit";
-    buttons[1].nButtonID = 101; buttons[1].pszButtonText = L"Keep waiting";
-    buttons[2].nButtonID = 102; buttons[2].pszButtonText = L"Don't exit";
-    ZeroMemory(&tdc, sizeof(tdc));
-    tdc.cbSize = sizeof(tdc);
-    tdc.hwndParent = dialog_owner();
-    tdc.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION;
-    tdc.pszWindowTitle = L"App Sandbox";
-    tdc.pszMainIcon = TD_WARNING_ICON;
-    tdc.pszMainInstruction = instruction;
-    tdc.pszContent = content;
-    tdc.cButtons = 3;
-    tdc.pButtons = buttons;
-    tdc.nDefaultButton = 101;
-
-    ++g_command_depth;
-    hr = TaskDialogIndirect(&tdc, &btn, NULL, NULL);
-    --g_command_depth;
+/* choice: "force" (turn them off and exit), "wait" (ask again and restart
+   the time limit) or anything else (do not exit). */
+static void exit_timeout_answer(HWND hwnd, const wchar_t *choice)
+{
+    int i;
     if (!g_exit_waiting) return;
-    if (FAILED(hr) || btn == 102 || btn == IDCANCEL) { exit_cancel(hwnd); return; }
+    if (wcscmp(choice, L"force") != 0 && wcscmp(choice, L"wait") != 0) { exit_cancel(hwnd); return; }
 
     SetTimer(hwnd, IDT_EXIT_WAIT, 1000, NULL);
-    if (btn == 100) {
+    if (wcscmp(choice, L"force") == 0) {
         UINT64 running[ASB_MAX_VMS];
         int count = asb_vm_count(), k = 0;
         for (i = 0; i < count; i++) {
@@ -2005,125 +2033,61 @@ static void exit_tick(HWND hwnd)
 }
 
 /* Tray Exit and closing the window: decide with the user what happens to
-   running VMs and operations in progress. */
+   running VMs and operations in progress. The close button only hides the
+   window (the default; "Ask what to do" in Settings asks instead). */
 static void confirm_exit(HWND hwnd, BOOL from_close)
 {
-    enum { BTN_TRAY = 200, BTN_SHUTDOWN, BTN_EXIT_NOW };
-    TASKDIALOGCONFIG tdc;
-    TASKDIALOG_BUTTON buttons[3];
-    wchar_t instruction[96], content[700];
-    int running = 0, busy = 0, nbuttons = 0, btn = 0;
-    BOOL checked = FALSE;
-    HRESULT hr;
+    int running = 0, busy = 0;
+    wchar_t buf[256];
 
     if (g_exit_waiting) {                 /* already exiting: keep going in the tray */
         shell_show(FALSE);
         return;
     }
-    count_vm_activity(&running, &busy);
-    if (!running && !busy) { DestroyWindow(hwnd); return; }
-    if (from_close && running && !busy && asb_get_suppress_tray_warn()) {
-        shell_show(FALSE);
+    if (from_close && asb_get_suppress_tray_warn()) {
+        shell_hide_closed();
         return;
     }
+    count_vm_activity(&running, &busy);
+    if (!running && !busy) { DestroyWindow(hwnd); return; }
+    if (g_question_open) return;          /* the question is already on screen */
 
-    if (running) {
-        if (running == 1) wcscpy_s(instruction, ARRAYSIZE(instruction), L"A VM is still running");
-        else swprintf_s(instruction, ARRAYSIZE(instruction), L"%d VMs are still running", running);
-        wcscpy_s(content, ARRAYSIZE(content),
-                 L"Exiting App Sandbox turns its VMs off. Shut them down first so the apps and "
-                 L"files open in them are saved.");
-    } else {
-        wcscpy_s(instruction, ARRAYSIZE(instruction), L"A VM operation is still in progress");
-        content[0] = 0;
-    }
-    if (busy) {
-        wchar_t more[300];
-        swprintf_s(more, ARRAYSIZE(more),
-                   L"%s%d VM%s being created, started, imported, exported or updated. Exiting "
-                   L"stops that work and can leave an incomplete VM behind.",
-                   content[0] ? L"\n\n" : L"", busy, busy == 1 ? L" is" : L"s are");
-        wcsncat_s(content, ARRAYSIZE(content), more, _TRUNCATE);
-    }
+    g_question_open = TRUE;
+    g_question_from_close = from_close;
+    g_question_seq++;
+    swprintf_s(buf, ARRAYSIZE(buf),
+               L"{\"type\":\"question\",\"id\":\"exit\",\"seq\":%u,\"running\":%d,\"busy\":%d,\"fromClose\":%s}",
+               g_question_seq, running, busy, from_close ? L"true" : L"false");
+    ui_bridge_post(buf);
+}
 
-    buttons[nbuttons].nButtonID = BTN_TRAY;
-    buttons[nbuttons++].pszButtonText =
-        L"Keep running in the tray\nThe window closes and the VMs keep running. Open App Sandbox again from the notification area.";
-    if (running) {
-        buttons[nbuttons].nButtonID = BTN_SHUTDOWN;
-        buttons[nbuttons++].pszButtonText =
-            L"Shut down VMs and exit\nEach VM is asked to shut down. App Sandbox exits when they have stopped.";
-    } else {
-        buttons[nbuttons].nButtonID = BTN_EXIT_NOW;
-        buttons[nbuttons++].pszButtonText = L"Exit anyway\nStops the operation in progress.";
-    }
+/* choice: "tray", "shutdown", "exitNow" or "cancel". What runs is counted
+   again: when it changed since the question, the question comes back. */
+static void confirm_exit_answer(HWND hwnd, const wchar_t *choice, BOOL dont_ask, BOOL from_close)
+{
+    int running = 0, busy = 0;
+    if (g_exit_waiting) return;
+    count_vm_activity(&running, &busy);
 
-    ZeroMemory(&tdc, sizeof(tdc));
-    tdc.cbSize = sizeof(tdc);
-    tdc.hwndParent = dialog_owner();
-    tdc.dwFlags = TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION;
-    tdc.dwCommonButtons = TDCBF_CANCEL_BUTTON;
-    tdc.pszWindowTitle = L"App Sandbox";
-    tdc.pszMainIcon = busy ? TD_WARNING_ICON : TD_INFORMATION_ICON;
-    tdc.pszMainInstruction = instruction;
-    tdc.pszContent = content;
-    tdc.cButtons = nbuttons;
-    tdc.pButtons = buttons;
-    tdc.nDefaultButton = (from_close || busy) ? BTN_TRAY : BTN_SHUTDOWN;
-    if (from_close && running && !busy)
-        tdc.pszVerificationText = L"Always keep VMs running in the tray when I close the window";
-
-    ++g_command_depth;
-    hr = TaskDialogIndirect(&tdc, &btn, NULL, &checked);
-    --g_command_depth;
-    if (FAILED(hr)) return;
-
-    if (btn == BTN_TRAY) {
-        if (checked) {
+    if (wcscmp(choice, L"tray") == 0) {
+        if (dont_ask) {
             asb_set_suppress_tray_warn(TRUE);
             asb_save();
             send_host_info();
         }
         shell_show(FALSE);
-    } else if (btn == BTN_SHUTDOWN) {
-        if (!shell_visible()) shell_show(TRUE);
-        exit_begin(hwnd, FALSE);
-    } else if (btn == BTN_EXIT_NOW) {
-        DestroyWindow(hwnd);
+    } else if (wcscmp(choice, L"shutdown") == 0 || wcscmp(choice, L"exitNow") == 0) {
+        if (!running && !busy) {
+            DestroyWindow(hwnd);
+        } else if (wcscmp(choice, L"shutdown") == 0 && running) {
+            if (!shell_visible()) shell_show(TRUE);
+            exit_begin(hwnd, FALSE);
+        } else if (wcscmp(choice, L"exitNow") == 0 && !running) {
+            DestroyWindow(hwnd);
+        } else {
+            confirm_exit(hwnd, from_close);
+        }
     }
-}
-
-/* Tray "Force stop": the same warning the page shows. */
-static BOOL confirm_force_stop(HWND hwnd, const wchar_t *name)
-{
-    (void)hwnd;
-    TASKDIALOGCONFIG tdc;
-    TASKDIALOG_BUTTON button;
-    wchar_t content[600];
-    int btn = 0;
-    HRESULT hr;
-
-    _snwprintf_s(content, ARRAYSIZE(content), _TRUNCATE,
-        L"Force stop turns \"%s\" off at once, like pulling the plug. Unsaved work in it is lost "
-        L"and its disk can be damaged. Use Shut down when you can.", name);
-    button.nButtonID = IDOK;
-    button.pszButtonText = L"Force stop";
-    ZeroMemory(&tdc, sizeof(tdc));
-    tdc.cbSize = sizeof(tdc);
-    tdc.hwndParent = dialog_owner();
-    tdc.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION;
-    tdc.dwCommonButtons = TDCBF_CANCEL_BUTTON;
-    tdc.pszWindowTitle = L"App Sandbox";
-    tdc.pszMainIcon = TD_WARNING_ICON;
-    tdc.pszMainInstruction = L"Force stop this VM?";
-    tdc.pszContent = content;
-    tdc.cButtons = 1;
-    tdc.pButtons = &button;
-    tdc.nDefaultButton = IDCANCEL;
-    ++g_command_depth;
-    hr = TaskDialogIndirect(&tdc, &btn, NULL, NULL);
-    --g_command_depth;
-    return SUCCEEDED(hr) && btn == IDOK;
 }
 
 /* ---- Folders, clipboard, diagnostics and links (Settings, VM menu) ----
@@ -2442,25 +2406,12 @@ static BOOL action_is_passive(const wchar_t *action)
     static const wchar_t *const passive[] = {
         L"uiReady", L"getState", L"setMinSize", L"selectVm", L"getVmIcon", L"getDiskSpace",
         L"openFolder", L"openVmFolder", L"copyVmPath", L"copyDiagnostics", L"openLink",
-        L"showDocument", L"dismissVmError", L"cancelExit", L"getMcpStatus"
+        L"showDocument", L"dismissVmError", L"cancelExit", L"getMcpStatus", L"showActivity"
     };
     int i;
     for (i = 0; i < (int)ARRAYSIZE(passive); i++)
         if (wcscmp(action, passive[i]) == 0) return TRUE;
     return FALSE;
-}
-
-/* GetOpenFileName may change the current directory, and appsandbox.log is
-   written relative to it: keep it where it was. */
-static BOOL open_file_dialog(OPENFILENAMEW *ofn)
-{
-    wchar_t cwd[MAX_PATH];
-    DWORD n = GetCurrentDirectoryW(MAX_PATH, cwd);
-    BOOL ok;
-    ofn->Flags |= OFN_NOCHANGEDIR;
-    ok = GetOpenFileNameW(ofn);
-    if (n && n < MAX_PATH) SetCurrentDirectoryW(cwd);
-    return ok;
 }
 
 static void notify_snapshot_failure(const wchar_t *what, HRESULT hr)
@@ -2845,17 +2796,10 @@ static void handle_shell_message(const wchar_t *json)
                 vm_icon_file(v, L"icon.ico", path, MAX_PATH);
                 DeleteFileW(path);
             } else {
-                OPENFILENAMEW ofn;
+                /* {path}: the image the shell's picker returned. */
                 wchar_t file[MAX_PATH] = L"", err[256] = L"";
-                ZeroMemory(&ofn, sizeof(ofn));
-                ofn.lStructSize = sizeof(ofn);
-                ofn.hwndOwner = g_hwnd_shell;
-                ofn.lpstrFilter = L"Images (*.png, *.ico)\0*.png;*.ico\0All Files\0*.*\0";
-                ofn.lpstrFile = file;
-                ofn.nMaxFile = MAX_PATH;
-                ofn.lpstrTitle = L"Choose an icon for this VM";
-                ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
-                if (open_file_dialog(&ofn) && !vm_icon_set(v, file, err, ARRAYSIZE(err)))
+                json_get_string(json, L"path", file, MAX_PATH);
+                if (file[0] && !vm_icon_set(v, file, err, ARRAYSIZE(err)))
                     ui_alert(L"error", L"Icon not changed", err);
             }
             vm_icon_post(v);
@@ -2955,39 +2899,21 @@ static void handle_shell_message(const wchar_t *json)
         }
         send_vm_list();
     } else if (wcscmp(action, L"exportVm") == 0) {
-        /* Ask for a destination folder, then export there in the background. */
+        /* {vmId, path}: export into the folder the shell's picker returned. */
         int idx;
-        if (json_vm_index(json, &idx) && idx >= 0 && idx < asb_vm_count()) {
-            BROWSEINFOW browse;
-            PIDLIST_ABSOLUTE selection;
-            wchar_t path[MAX_PATH] = { 0 };
-            ZeroMemory(&browse, sizeof(browse));
-            browse.hwndOwner = g_hwnd_shell;
-            browse.lpszTitle = L"Choose where to save the exported VM (a <name>.asbvm folder is created there)";
-            browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_EDITBOX;
-            selection = SHBrowseForFolderW(&browse);
-            if (selection) {
-                if (SHGetPathFromIDListW(selection, path))
-                    asb_vm_export(asb_vm_get(idx), path);
-                CoTaskMemFree(selection);
-            }
-        }
+        wchar_t path[MAX_PATH] = { 0 };
+        json_get_string(json, L"path", path, MAX_PATH);
+        if (path[0] && json_vm_index(json, &idx) && idx >= 0 && idx < asb_vm_count())
+            asb_vm_export(asb_vm_get(idx), path);
         send_vm_list();
     } else if (wcscmp(action, L"importVm") == 0) {
-        /* An export's vm.json (or a VM folder's disk.vhdx), or any .vhdx. */
-        OPENFILENAMEW ofn;
+        /* {path}: an export's vm.json (or a VM folder's disk.vhdx), or any
+           .vhdx, as the shell's picker returned it. */
         wchar_t file[MAX_PATH] = { 0 };
-        ZeroMemory(&ofn, sizeof(ofn));
-        ofn.lStructSize = sizeof(ofn);
-        ofn.hwndOwner = g_hwnd_shell;
-        ofn.lpstrTitle = L"Import a VM: choose its vm.json (App Sandbox export) or a .vhdx disk";
-        ofn.lpstrFilter = L"App Sandbox export or disk (vm.json, *.vhdx)\0vm.json;*.vhdx\0All Files\0*.*\0";
-        ofn.lpstrFile = file;
-        ofn.nMaxFile = MAX_PATH;
-        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+        json_get_string(json, L"path", file, MAX_PATH);
         if (g_exit_waiting)
             ui_notice(L"info", L"App Sandbox is shutting its VMs down to exit. Cancel that first.");
-        else if (open_file_dialog(&ofn))
+        else if (file[0])
             asb_vm_import(file);
         send_vm_list();
     } else if (wcscmp(action, L"setAutoUpdateGuestTools") == 0) {
@@ -3010,7 +2936,7 @@ static void handle_shell_message(const wchar_t *json)
         }
         send_mcp_status();
     } else if (wcscmp(action, L"setCloseBehavior") == 0) {
-        /* {toTray: true} = hide to the tray without asking; false = ask. */
+        /* {toTray: true} = the close button hides to the tray (default); false = ask. */
         BOOL to_tray = FALSE;
         json_get_bool(json, L"toTray", &to_tray);
         asb_set_suppress_tray_warn(to_tray);
@@ -3024,53 +2950,6 @@ static void handle_shell_message(const wchar_t *json)
         else {
             free(copy);
             send_disk_space(json, FALSE);
-        }
-    } else if (wcscmp(action, L"browseDiskDirectory") == 0) {
-        BROWSEINFOW browse;
-        PIDLIST_ABSOLUTE selection;
-        wchar_t initial[MAX_PATH] = {0}, path[MAX_PATH] = {0};
-        json_get_string(json, L"path", initial, MAX_PATH);
-        if (!initial[0]) asb_default_disk_directory(initial, MAX_PATH);
-        ZeroMemory(&browse, sizeof(browse));
-        browse.hwndOwner = g_hwnd_shell;
-        browse.lpszTitle = L"Choose a folder for VM disks";
-        browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_EDITBOX;
-        browse.lpfn = disk_folder_browse_callback;
-        browse.lParam = (LPARAM)initial;
-        selection = SHBrowseForFolderW(&browse);
-        if (selection) {
-            if (SHGetPathFromIDListW(selection, path)) {
-                wchar_t json_buf[2048];
-                JsonBuilder jb;
-                jb_init(&jb, json_buf, 2048);
-                jb_object_begin(&jb);
-                jb_string(&jb, L"type", L"diskDirectoryBrowseResult");
-                jb_string(&jb, L"path", path);
-                jb_object_end(&jb);
-                ui_bridge_post(json_buf);
-            }
-            CoTaskMemFree(selection);
-        }
-    } else if (wcscmp(action, L"browseImage") == 0) {
-        OPENFILENAMEW ofn;
-        wchar_t file[MAX_PATH] = { 0 };
-        ZeroMemory(&ofn, sizeof(ofn));
-        ofn.lStructSize = sizeof(ofn);
-        ofn.hwndOwner = g_hwnd_shell;
-        ofn.lpstrFilter = L"ISO Files (*.iso)\0*.iso\0All Files\0*.*\0";
-        ofn.lpstrFile = file;
-        ofn.nMaxFile = MAX_PATH;
-        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
-        if (open_file_dialog(&ofn)) {
-            wchar_t json_buf[2048];
-            JsonBuilder jb;
-            asb_set_last_iso_path(file);
-            jb_init(&jb, json_buf, 2048);
-            jb_object_begin(&jb);
-            jb_string(&jb, L"type", L"browseResult");
-            jb_string(&jb, L"path", file);
-            jb_object_end(&jb);
-            ui_bridge_post(json_buf);
         }
     } else if (wcscmp(action, L"snapTake") == 0) {
         int vi;
@@ -3114,20 +2993,10 @@ static void handle_shell_message(const wchar_t *json)
         if (h) CloseHandle(h);
     } else if (wcscmp(action, L"enableFeatureReboot") == 0) {
         prereq_reboot();
+    } else if (wcscmp(action, L"showActivity") == 0) {
+        ui_shell_show_page(L"activity");
     } else if (wcscmp(action, L"getState") == 0) {
         send_full_state();
-    } else if (wcscmp(action, L"confirmForceStop") == 0) {
-        /* The tray's Force stop: the warning, then the stop. */
-        int idx;
-        if (json_vm_index(json, &idx)) {
-            VmInstance *v = asb_vm_instance(asb_vm_get(idx));
-            if (v && v->running && confirm_force_stop(g_hwnd_main, v->name)) {
-                safe_destroy_rdp(idx);
-                safe_destroy_idd(idx);
-                vm_note_clear(v->unique_id);
-                start_vm_op(BG_STOP, v->unique_id);
-            }
-        }
     } else if (wcscmp(action, L"openFolder") == 0) {
         /* {which: "vms" | "data" | "log" | "app"}: folders App Sandbox owns. */
         wchar_t which[16] = L"", path[MAX_PATH], message[MAX_PATH + 160];
@@ -3673,7 +3542,22 @@ static LRESULT main_wnd_proc_handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         wchar_t action[64] = { 0 };
         if (!json) return 0;
         json_get_string(json, L"action", action, ARRAYSIZE(action));
-        if (wcscmp(action, L"requestExit") == 0) {
+        if (wcscmp(action, L"answer") == 0) {
+            /* {id, seq, choice, dontAsk}: the shell's answer to a question. */
+            wchar_t id[32] = L"", choice[32] = L"";
+            int seq = -1;
+            BOOL dont_ask = FALSE;
+            json_get_string(json, L"id", id, ARRAYSIZE(id));
+            json_get_string(json, L"choice", choice, ARRAYSIZE(choice));
+            json_get_int(json, L"seq", &seq);
+            json_get_bool(json, L"dontAsk", &dont_ask);
+            if (g_question_open && seq == (int)g_question_seq) {
+                BOOL from_close = g_question_from_close;
+                g_question_open = FALSE;
+                if (wcscmp(id, L"exit") == 0) confirm_exit_answer(hwnd, choice, dont_ask, from_close);
+                else if (wcscmp(id, L"exitTimeout") == 0) exit_timeout_answer(hwnd, choice);
+            }
+        } else if (wcscmp(action, L"requestExit") == 0) {
             /* {fromClose}: the window's close button, or Quit in the tray. */
             BOOL from_close = FALSE;
             json_get_bool(json, L"fromClose", &from_close);

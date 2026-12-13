@@ -126,7 +126,7 @@ public sealed partial class SettingsPage : Page
     private void Close_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_updating) return;
-        HostBridge.Send("setCloseBehavior", ("toTray", Forms.TagOf(CloseCombo, "ask") == "tray"));
+        HostBridge.Send("setCloseBehavior", ("toTray", Forms.TagOf(CloseCombo, "tray") == "tray"));
     }
 
     private void AutoUpdate_Toggled(object sender, RoutedEventArgs e)

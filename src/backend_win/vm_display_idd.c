@@ -199,7 +199,6 @@ static const UINT g_refresh_rates[] = { 60, 120, 144 };
 #define WM_IDD_VIDEO_STATUS     (WM_USER + 107)  /* guest reported video on/off; wp=1 prefs changed */
 #define WM_IDD_SET_CODEC        (WM_USER + 108)  /* wp = CODEC_* */
 #define WM_IDD_SET_BITRATE      (WM_USER + 109)  /* wp = Mbit/s, 0 = auto */
-#define WM_IDD_LOG              (WM_USER + 111)  /* lp = heap copy of a line logged on another thread */
 #define WM_IDD_SET_ICON         (WM_USER + 110)  /* reload the VM's custom icon */
 #define WM_IDD_USB_DONE         (WM_USER + 112)  /* a USB job ended: wp = MAKEWPARAM(ok, action), lp = heap text */
 
@@ -211,10 +210,6 @@ static const UINT g_refresh_rates[] = { 60, 120, 144 };
 #define IDT_TOOLBAR     2004 /* hides the floating toolbar once the pointer leaves it */
 
 /* Debug log window */
-#define IDC_LOG_LIST      3001
-#define MAX_LOG_LINES     200
-#define LOG_WINDOW_W      800
-#define LOG_WINDOW_H      300
 
 /* ---- HLSL shaders (inline strings) ---- */
 
@@ -309,7 +304,8 @@ struct VmDisplayIdd {
 
     /* Floating toolbar (owned popup over the top edge of the render area). */
     HWND          toolbar_hwnd;
-    HWND          toolbar_tip;        /* tooltips for its icon buttons */
+    HWND          toolbar_tip;        /* the tooltip window (WinUI look, tbp_paint_tooltip) */
+    int           tip_item;           /* the item it shows, -1 none */
     BOOL          toolbar_pinned;
     BOOL          toolbar_expanded;   /* every option shown, not the compact bar */
     BOOL          toolbar_handle;     /* collapsed to the small handle at the top edge */
@@ -321,6 +317,7 @@ struct VmDisplayIdd {
     BOOL          usb_guest_ready;    /* the guest has the USB/IP client (as far as known) */
     wchar_t       usb_busy_text[96];
     BOOL          flyout_open;        /* a toolbar menu is showing (fly_track) */
+    BOOL          fly_window_cmds;    /* the flyout lists Restore, Move, ..., Close (title-bar menu) */
     BOOL          status_shown;       /* toolbar/title show "waiting"/"reconnecting"
                                          (debounced copy of !frame_connected) */
     int           toolbar_hot;        /* item under the pointer, -1 none */
@@ -457,8 +454,6 @@ struct VmDisplayIdd {
     BOOL           cursor_visible;  /* guest cursor visibility */
 
     /* Debug log window (separate top-level window) */
-    HWND           log_hwnd;        /* top-level log window */
-    HWND           log_list_hwnd;   /* listbox inside log window */
     HWND           render_hwnd;     /* child window for D3D11 rendering */
 
     /* Clipboard (extracted to vm_clipboard.c) */
@@ -506,12 +501,13 @@ static const wchar_t *IDD_FLYOUT_CLASS = L"AppSandboxIddFlyout";
 static LRESULT CALLBACK idd_toolbar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 static LRESULT CALLBACK idd_flyout_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 static LRESULT CALLBACK idd_dialog_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+static LRESULT CALLBACK idd_tip_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 static void tb_refresh(VmDisplayIdd *d);
 static void tb_show(VmDisplayIdd *d, UINT linger_ms);
 static void tb_hide(VmDisplayIdd *d);
 static void tb_position(VmDisplayIdd *d);
 static void tb_on_timer(VmDisplayIdd *d);
-static const wchar_t *IDD_LOG_CLASS     = L"AppSandboxIddLog";
+static const wchar_t *IDD_TIP_CLASS     = L"AppSandboxIddTip";
 static const wchar_t *IDD_DIALOG_CLASS  = L"AppSandboxIddDialog";
 
 /* System menu command IDs — must be < 0xF000 and have low 4 bits clear */
@@ -535,97 +531,9 @@ static const wchar_t *IDD_DIALOG_CLASS  = L"AppSandboxIddDialog";
 #define IDM_USB_BASE       0x1410
 #define IDM_STREAM_PERF    0x1310
 static BOOL g_idd_class_registered;
-static WNDPROC g_orig_listbox_proc;
 static SRWLOCK g_mouse_capture_lock = SRWLOCK_INIT;
 static HWND g_mouse_capture_hwnd;
 
-/* Listbox subclass — handles Ctrl+A / Ctrl+C */
-static LRESULT CALLBACK idd_log_listbox_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
-{
-    if (msg == WM_KEYDOWN && (GetKeyState(VK_CONTROL) & 0x8000)) {
-        if (wp == 'C') {
-            LRESULT sel_count = SendMessageW(hwnd, LB_GETSELCOUNT, 0, 0);
-            if (sel_count > 0) {
-                int *indices = (int *)HeapAlloc(GetProcessHeap(), 0, (SIZE_T)sel_count * sizeof(int));
-                if (indices) {
-                    LRESULT i;
-                    SIZE_T total = 0;
-                    wchar_t *text;
-                    SendMessageW(hwnd, LB_GETSELITEMS, (WPARAM)sel_count, (LPARAM)indices);
-                    for (i = 0; i < sel_count; i++)
-                        total += (SIZE_T)SendMessageW(hwnd, LB_GETTEXTLEN, (WPARAM)indices[i], 0) + 2;
-                    total++;
-                    text = (wchar_t *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, total * sizeof(wchar_t));
-                    if (text) {
-                        wchar_t *p = text;
-                        for (i = 0; i < sel_count; i++) {
-                            LRESULT len = SendMessageW(hwnd, LB_GETTEXT, (WPARAM)indices[i], (LPARAM)p);
-                            p += len;
-                            *p++ = L'\r'; *p++ = L'\n';
-                        }
-                        if (OpenClipboard(hwnd)) {
-                            HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, (SIZE_T)(p - text + 1) * sizeof(wchar_t));
-                            if (hMem) {
-                                void *dst = GlobalLock(hMem);
-                                if (dst) {
-                                    memcpy(dst, text, (SIZE_T)(p - text + 1) * sizeof(wchar_t));
-                                    GlobalUnlock(hMem);
-                                    EmptyClipboard();
-                                    SetClipboardData(CF_UNICODETEXT, hMem);
-                                } else {
-                                    GlobalFree(hMem);
-                                }
-                            }
-                            CloseClipboard();
-                        }
-                        HeapFree(GetProcessHeap(), 0, text);
-                    }
-                    HeapFree(GetProcessHeap(), 0, indices);
-                }
-            }
-            return 0;
-        }
-        if (wp == 'A') {
-            LRESULT cnt = SendMessageW(hwnd, LB_GETCOUNT, 0, 0);
-            SendMessageW(hwnd, LB_SELITEMRANGE, TRUE, MAKELPARAM(0, (WORD)(cnt - 1)));
-            return 0;
-        }
-    }
-    return CallWindowProcW(g_orig_listbox_proc, hwnd, msg, wp, lp);
-}
-
-/* Log window proc — resizes listbox child to fill the window */
-static LRESULT CALLBACK idd_log_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
-{
-    static HBRUSH s_dark_brush = NULL;
-
-    switch (msg) {
-    case WM_SIZE: {
-        HWND list = GetDlgItem(hwnd, IDC_LOG_LIST);
-        if (list) {
-            RECT rc;
-            GetClientRect(hwnd, &rc);
-            MoveWindow(list, 0, 0, rc.right, rc.bottom, TRUE);
-        }
-        return 0;
-    }
-    case WM_CTLCOLORLISTBOX:
-    case WM_CTLCOLORSTATIC:
-    case WM_CTLCOLORBTN: {
-        /* Match AppSandbox #log-panel: --ctrl-bg #2d2d2d, text #ccc */
-        HDC hdc = (HDC)wp;
-        SetTextColor(hdc, RGB(204, 204, 204));
-        SetBkColor(hdc, RGB(45, 45, 45));
-        if (!s_dark_brush) s_dark_brush = CreateSolidBrush(RGB(45, 45, 45));
-        return (LRESULT)s_dark_brush;
-    }
-    case WM_CLOSE:
-        /* Just hide — the main IDD window owns the lifecycle */
-        ShowWindow(hwnd, SW_HIDE);
-        return 0;
-    }
-    return DefWindowProcW(hwnd, msg, wp, lp);
-}
 
 /* Render child window proc — forwards input + paint to parent for handling */
 static LRESULT CALLBACK idd_render_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -684,16 +592,13 @@ static void ensure_idd_class(HINSTANCE hInst)
     wc.lpszClassName = IDD_RENDER_CLASS;
     RegisterClassExW(&wc);
 
-    /* Separate log window — dark background to match AppSandbox main window */
+    /* Toolbar tooltips. */
     ZeroMemory(&wc, sizeof(wc));
     wc.cbSize        = sizeof(wc);
-    wc.lpfnWndProc   = idd_log_proc;
+    wc.lpfnWndProc   = idd_tip_proc;
     wc.hInstance     = hInst;
-    wc.hIcon         = LoadIconW(hInst, MAKEINTRESOURCEW(IDI_APPSANDBOX));
-    wc.hIconSm       = LoadIconW(hInst, MAKEINTRESOURCEW(IDI_APPSANDBOX));
-    wc.hCursor       = LoadCursorW(NULL, IDC_ARROW);
-    wc.hbrBackground = CreateSolidBrush(RGB(30, 30, 30));
-    wc.lpszClassName = IDD_LOG_CLASS;
+    wc.hbrBackground = NULL;
+    wc.lpszClassName = IDD_TIP_CLASS;
     RegisterClassExW(&wc);
 
     /* Toolbar menus (fly_track): never take focus either. */
@@ -732,47 +637,20 @@ static void ensure_idd_class(HINSTANCE hInst)
 
 
 
-/* ---- Debug log panel ---- */
-
-/* Window thread only. */
-static void idd_log_add(VmDisplayIdd *d, const wchar_t *buf)
-{
-    LRESULT count;
-
-    if (!d->log_list_hwnd) return;
-    count = SendMessageW(d->log_list_hwnd, LB_ADDSTRING, 0, (LPARAM)buf);
-
-    /* Trim old entries */
-    while (count > MAX_LOG_LINES) {
-        SendMessageW(d->log_list_hwnd, LB_DELETESTRING, 0, 0);
-        count--;
-    }
-
-    /* Scroll to bottom and force repaint even when not focused */
-    SendMessageW(d->log_list_hwnd, LB_SETTOPINDEX, (WPARAM)(count - 1), 0);
-    UpdateWindow(d->log_list_hwnd);
-}
-
+/* ---- Log ----
+   The window's lines go to App Sandbox's log with the VM's name in front;
+   "Show log" opens the Activity page, where they are listed. Any thread:
+   ui_log writes the file and posts the line to the app's window. */
 static void idd_log(VmDisplayIdd *d, const wchar_t *fmt, ...)
 {
     wchar_t buf[512];
     va_list ap;
 
-    if (!d || !d->log_list_hwnd || d->stop) return;
-
+    if (!d || d->stop) return;
     va_start(ap, fmt);
     vswprintf_s(buf, 512, fmt, ap);
     va_end(ap);
-
-    /* The other threads log while they hold frame_cs or input_lock, which the
-       window thread takes too: a SendMessage from them could wait forever. */
-    if (GetCurrentThreadId() != GetWindowThreadProcessId(d->log_list_hwnd, NULL)) {
-        wchar_t *copy = _wcsdup(buf);
-        if (copy && !(d->hwnd && PostMessageW(d->hwnd, WM_IDD_LOG, 0, (LPARAM)copy)))
-            free(copy);
-        return;
-    }
-    idd_log_add(d, buf);
+    ui_log(L"[%s] %s", d->vm_name, buf);
 }
 
 /* One WM_IDD_FRAME_READY in the queue at a time. With a renderer that waits
@@ -785,7 +663,7 @@ static void idd_post_frame_ready(VmDisplayIdd *d)
         InterlockedExchange(&d->frame_msg_pending, 0);
 }
 
-/* Also into the main App Sandbox log (for messages users need to see). */
+/* Lines users need to see; the same log now. Also after the window closed. */
 static void idd_log_main(VmDisplayIdd *d, const wchar_t *fmt, ...)
 {
     wchar_t buf[512];
@@ -794,7 +672,6 @@ static void idd_log_main(VmDisplayIdd *d, const wchar_t *fmt, ...)
     va_start(ap, fmt);
     vswprintf_s(buf, 512, fmt, ap);
     va_end(ap);
-    idd_log(d, L"%s", buf);
     ui_log(L"[%s] %s", d->vm_name, buf);
 }
 
@@ -1718,6 +1595,8 @@ static BOOL tb_visible(VmDisplayIdd *d, int item)
 #define TB_HANDLE_TOP   2
 #define TB_HANDLE_OPEN_MS 140  /* pointer resting on the handle this long opens the bar */
 #define TB_TIMER_OPEN   1      /* timer on the toolbar window */
+#define TB_TIMER_TIP    2      /* pointer resting on a button: show its tooltip */
+#define TB_TIP_DELAY_MS 600
 #define TB_GLYPH_VM     L"\xE7F4"   /* TVMonitor, before the VM name */
 
 static int tb_scale(VmDisplayIdd *d, int px)
@@ -1810,33 +1689,72 @@ static void idd_dark_menus(HWND hwnd)
     FreeLibrary(ux);
 }
 
-/* Tooltips for the icon buttons: one tool per item (id = item), text asked
-   for when shown (TTN_GETDISPINFO) so toggles read their current state.
-   tb_position keeps the tool rectangles on the buttons. */
+/* Tooltips for the icon buttons, drawn like WinUI's ToolTip: shown under
+   the button the pointer rests on, hidden when it moves on, clicks or the
+   bar goes. The text is read when shown, so toggles say their state. */
+static LRESULT CALLBACK idd_tip_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == WM_NCHITTEST) return HTTRANSPARENT;
+    if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    if (msg == WM_ERASEBKGND) return 1;
+    if (msg == WM_PAINT) {
+        PAINTSTRUCT ps;
+        RECT rc;
+        wchar_t text[256] = L"";
+        HDC dc = BeginPaint(hwnd, &ps);
+        UINT dpi = GetDpiForWindow(hwnd);
+        GetClientRect(hwnd, &rc);
+        GetWindowTextW(hwnd, text, ARRAYSIZE(text));
+        if (!tbp_paint_tooltip(dc, rc.right, rc.bottom, dpi ? dpi : 96, text)) {
+            HBRUSH bg = CreateSolidBrush(RGB(0x2C, 0x2C, 0x2C));
+            FillRect(dc, &rc, bg);
+            DeleteObject(bg);
+        }
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
 static void tb_add_tooltips(VmDisplayIdd *d)
 {
-    INITCOMMONCONTROLSEX icc = { sizeof(icc), ICC_BAR_CLASSES };
-    TTTOOLINFOW ti;
-    int item;
-    InitCommonControlsEx(&icc);
-    d->toolbar_tip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, NULL,
-                                     WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX,
-                                     CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+    int corner = 3 /* DWMWCP_ROUNDSMALL */;
+    BOOL dark = TRUE;
+    d->tip_item = -1;
+    d->toolbar_tip = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TRANSPARENT,
+                                     IDD_TIP_CLASS, L"", WS_POPUP, 0, 0, 10, 10,
                                      d->toolbar_hwnd, NULL, d->hInstance, NULL);
     if (!d->toolbar_tip) return;
-    idd_dark_menus(d->toolbar_tip);
-    SetWindowTheme(d->toolbar_tip, L"DarkMode_Explorer", NULL);   /* dark tooltips */
-    for (item = 0; item < TB_COUNT; item++) {
-        if (!tb_tooltip(d, item)) continue;
-        ZeroMemory(&ti, sizeof(ti));
-        ti.cbSize = TTTOOLINFOW_V2_SIZE;     /* accepted by every comctl32 version */
-        ti.uFlags = TTF_SUBCLASS;
-        ti.hwnd = d->toolbar_hwnd;
-        ti.uId = (UINT_PTR)item;
-        ti.lpszText = LPSTR_TEXTCALLBACKW;
-        SendMessageW(d->toolbar_tip, TTM_ADDTOOLW, 0, (LPARAM)&ti);
-    }
-    SendMessageW(d->toolbar_tip, TTM_SETMAXTIPWIDTH, 0, tb_scale(d, 360));
+    DwmSetWindowAttribute(d->toolbar_tip, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+    DwmSetWindowAttribute(d->toolbar_tip, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &corner, sizeof(corner));
+}
+
+static void tb_tip_hide(VmDisplayIdd *d)
+{
+    if (d->toolbar_hwnd) KillTimer(d->toolbar_hwnd, TB_TIMER_TIP);
+    d->tip_item = -1;
+    if (d->toolbar_tip && IsWindowVisible(d->toolbar_tip)) ShowWindow(d->toolbar_tip, SW_HIDE);
+}
+
+static const wchar_t *tb_tooltip(VmDisplayIdd *d, int item);
+
+static void tb_tip_show(VmDisplayIdd *d, int item)
+{
+    const wchar_t *text = tb_tooltip(d, item);
+    RECT r;
+    UINT dpi;
+    int w, h;
+    if (!d->toolbar_tip || !text || item < 0 || item >= TB_COUNT) return;
+    dpi = GetDpiForWindow(d->toolbar_hwnd);
+    if (!dpi) dpi = 96;
+    tbp_tooltip_size(text, dpi, &w, &h);
+    r = d->toolbar_items[item];
+    MapWindowPoints(d->toolbar_hwnd, NULL, (POINT *)&r, 2);
+    SetWindowTextW(d->toolbar_tip, text);
+    d->tip_item = item;
+    SetWindowPos(d->toolbar_tip, HWND_TOPMOST, (r.left + r.right) / 2 - w / 2,
+                 r.bottom + tb_scale(d, 10), w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    InvalidateRect(d->toolbar_tip, NULL, FALSE);
 }
 
 /* The painter's kind for an item. */
@@ -1906,20 +1824,6 @@ static void tb_position(VmDisplayIdd *d)
     SIZE sz;
     if (!d->toolbar_hwnd || !d->render_hwnd) return;
     sz = tb_layout(d);
-    if (d->toolbar_tip) {
-        /* Keep the tooltip areas on the buttons (their widths change). */
-        TTTOOLINFOW ti;
-        int item;
-        for (item = 0; item < d->toolbar_count; item++) {
-            if (!tb_tooltip(d, item)) continue;
-            ZeroMemory(&ti, sizeof(ti));
-            ti.cbSize = TTTOOLINFOW_V2_SIZE;
-            ti.hwnd = d->toolbar_hwnd;
-            ti.uId = (UINT_PTR)item;
-            ti.rect = d->toolbar_items[item];
-            SendMessageW(d->toolbar_tip, TTM_NEWTOOLRECTW, 0, (LPARAM)&ti);
-        }
-    }
     GetClientRect(d->render_hwnd, &rc);
     top.x = rc.left + (rc.right - rc.left - sz.cx) / 2;
     top.y = rc.top + tb_scale(d, d->toolbar_handle ? TB_HANDLE_TOP : TB_MARGIN_PX);
@@ -1937,7 +1841,7 @@ static void tb_position(VmDisplayIdd *d)
 static void tb_hide(VmDisplayIdd *d)
 {
     if (!d->toolbar_hwnd || !IsWindowVisible(d->toolbar_hwnd)) return;
-    if (d->toolbar_tip) SendMessageW(d->toolbar_tip, TTM_POP, 0, 0);
+    tb_tip_hide(d);
     ShowWindow(d->toolbar_hwnd, SW_HIDE);
     KillTimer(d->hwnd, IDT_TOOLBAR);
     KillTimer(d->toolbar_hwnd, TB_TIMER_OPEN);
@@ -2203,8 +2107,9 @@ static BOOL idd_dialog(VmDisplayIdd *d, const wchar_t *title, const wchar_t *tex
                           wr.top + (wr.bottom - wr.top - g.lay.h) / 2,
                           g.lay.w, g.lay.h, owner, NULL, d->hInstance, &g);
     if (!dlg) {
-        /* No window: fall back to the system's box rather than not asking. */
-        return MessageBoxW(owner, text, title, (secondary ? MB_OKCANCEL : MB_OK) | MB_ICONINFORMATION) == IDOK;
+        /* No window: the answer is the safe one (cancel / close). */
+        idd_log(d, L"%s: %s", title, text);
+        return FALSE;
     }
     DwmSetWindowAttribute(dlg, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
     DwmSetWindowAttribute(dlg, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, &corner, sizeof(corner));
@@ -2473,6 +2378,12 @@ static const wchar_t *fly_glyph(VmDisplayIdd *d, UINT id, HMENU sub)
     if (sub && sub == d->usb_menu) return L"\xE88E";               /* USB */
     switch (id) {
     case IDM_USB_SETUP:             return L"\xE896";   /* Download */
+    case SC_RESTORE:                return L"\xE923";   /* BackToWindow */
+    case SC_MOVE:                   return L"\xE7C2";   /* Move */
+    case SC_SIZE:                   return L"\xE744";   /* FullScreen-ish resize */
+    case SC_MINIMIZE:               return L"\xE921";   /* ChromeMinimize */
+    case SC_MAXIMIZE:               return L"\xE922";   /* ChromeMaximize */
+    case SC_CLOSE:                  return L"\xE8BB";   /* ChromeClose */
     case IDM_AUDIO_MUTE:            return L"\xE74F";   /* Mute */
     case IDM_XMIT_HOTKEYS:          return L"\xE765";   /* Keyboard */
     case IDM_BORDERLESS_FULLSCREEN: return L"\xE740";   /* FullScreen */
@@ -2513,7 +2424,7 @@ static void fly_build(VmDisplayIdd *d, FlyLevel *lv, HMENU menu)
             last_sep = TRUE;
             continue;
         }
-        if (!mii.hSubMenu && mii.wID >= 0xF000) continue;
+        if (!mii.hSubMenu && mii.wID >= 0xF000 && !d->fly_window_cmds) continue;
         tab = wcschr(buf, L'\t');
         lv->accel[lv->count][0] = 0;
         if (tab) {
@@ -2795,6 +2706,30 @@ static UINT fly_track(VmDisplayIdd *d, HMENU menu, RECT anchor, BOOL align_right
     return result;
 }
 
+/* The title-bar menu (right-click on the title, the icon, Alt+Space) as the
+   same WinUI flyout as the toolbar's More menu, with the window commands. */
+static void idd_title_menu(VmDisplayIdd *d, POINT at)
+{
+    HMENU sysmenu = GetSystemMenu(d->hwnd, FALSE);
+    BOOL zoomed = IsZoomed(d->hwnd), iconic = IsIconic(d->hwnd);
+    RECT anchor;
+    UINT cmd;
+    if (!sysmenu || d->flyout_open) return;
+    /* The states the system would set before showing its own menu. */
+    EnableMenuItem(sysmenu, SC_RESTORE, MF_BYCOMMAND | ((zoomed || iconic) ? MF_ENABLED : MF_GRAYED));
+    EnableMenuItem(sysmenu, SC_MOVE, MF_BYCOMMAND | ((zoomed || iconic) ? MF_GRAYED : MF_ENABLED));
+    EnableMenuItem(sysmenu, SC_SIZE, MF_BYCOMMAND | ((zoomed || iconic || d->borderless_fullscreen) ? MF_GRAYED : MF_ENABLED));
+    EnableMenuItem(sysmenu, SC_MINIMIZE, MF_BYCOMMAND | (iconic ? MF_GRAYED : MF_ENABLED));
+    EnableMenuItem(sysmenu, SC_MAXIMIZE, MF_BYCOMMAND | (zoomed ? MF_GRAYED : MF_ENABLED));
+    if (d->usb_menu) idd_usb_fill_menu(d);
+    SetRect(&anchor, at.x, at.y, at.x, at.y);
+    d->fly_window_cmds = TRUE;
+    tb_tip_hide(d);
+    cmd = fly_track(d, sysmenu, anchor, FALSE);
+    d->fly_window_cmds = FALSE;
+    if (cmd) PostMessageW(d->hwnd, WM_SYSCOMMAND, cmd, 0);
+}
+
 static void tb_menu(VmDisplayIdd *d, HMENU menu, int item)
 {
     RECT r = d->toolbar_items[item];
@@ -2888,15 +2823,24 @@ static LRESULT CALLBACK idd_toolbar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
             if (hot != d->toolbar_hot) {
                 d->toolbar_hot = hot;
                 InvalidateRect(hwnd, NULL, FALSE);
+                tb_tip_hide(d);
+                if (hot >= 0 && hot < TB_COUNT && !d->toolbar_handle && tb_tooltip(d, hot))
+                    SetTimer(hwnd, TB_TIMER_TIP, TB_TIP_DELAY_MS, NULL);
             }
             SetCursor(LoadCursorW(NULL, IDC_ARROW));
         }
         return 0;
     case WM_MOUSELEAVE:
         KillTimer(hwnd, TB_TIMER_OPEN);
+        if (d) tb_tip_hide(d);
         if (d && GetCapture() != hwnd) { d->toolbar_hot = -1; InvalidateRect(hwnd, NULL, FALSE); }
         return 0;
     case WM_TIMER:
+        if (wp == TB_TIMER_TIP) {
+            KillTimer(hwnd, TB_TIMER_TIP);
+            if (d && d->toolbar_hot >= 0 && !d->flyout_open && GetCapture() != hwnd) tb_tip_show(d, d->toolbar_hot);
+            return 0;
+        }
         if (wp == TB_TIMER_OPEN) {
             KillTimer(hwnd, TB_TIMER_OPEN);
             if (d && d->toolbar_handle) {
@@ -2910,6 +2854,7 @@ static LRESULT CALLBACK idd_toolbar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         }
         break;
     case WM_LBUTTONDOWN:
+        if (d) tb_tip_hide(d);
         if (d && d->toolbar_handle) { tb_show(d, 800); return 0; }
         SetCapture(hwnd);
         if (d) {
@@ -2935,20 +2880,8 @@ static LRESULT CALLBACK idd_toolbar_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     case WM_APP + 1:
         if (d) {
             tb_refresh(d);
-            if (d->toolbar_tip) SendMessageW(d->toolbar_tip, TTM_UPDATE, 0, 0);  /* toggled text */
         }
         return 0;
-    case WM_NOTIFY:
-        /* Tooltip text for a button (tools are registered per item id). */
-        if (d && ((NMHDR *)lp)->code == TTN_GETDISPINFOW) {
-            NMTTDISPINFOW *di = (NMTTDISPINFOW *)lp;
-            const wchar_t *tip = tb_tooltip(d, (int)di->hdr.idFrom);
-            di->lpszText = (LPWSTR)(tip ? tip : L"");
-            di->szText[0] = 0;
-            di->hinst = NULL;
-            return 0;
-        }
-        break;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
@@ -4042,8 +3975,6 @@ static void d3d_resize_swap_chain(VmDisplayIdd *d)
     }
 
     GetClientRect(d->render_hwnd, &rc);
-    idd_log(d, L"Resize: render_hwnd client=%dx%d, frame=%ux%u",
-            rc.right, rc.bottom, d->frame_width, d->frame_height);
     if (rc.right == 0 || rc.bottom == 0) return;
 
     hr = d->swap_chain->lpVtbl->ResizeBuffers(d->swap_chain, 0,
@@ -5444,51 +5375,7 @@ static DWORD WINAPI idd_window_thread_proc(LPVOID param)
         tb_show(d, 2500);
     }
 
-    /* Separate top-level log window */
-    {
-        wchar_t log_title[300];
-        HFONT font;
-        swprintf_s(log_title, 300, L"%s - IDD Log", d->vm_name);
-
-        /* Created hidden — shown on demand via the "Show Log" system-menu item. */
-        d->log_hwnd = CreateWindowExW(
-            0, L"AppSandboxIddLog", log_title,
-            WS_OVERLAPPEDWINDOW | WS_VSCROLL,
-            CW_USEDEFAULT, CW_USEDEFAULT, LOG_WINDOW_W, LOG_WINDOW_H,
-            NULL, NULL, d->hInstance, NULL);
-
-        if (d->log_hwnd) {
-            /* Dark mode title bar to match AppSandbox main window */
-            BOOL dark = TRUE;
-            DwmSetWindowAttribute(d->log_hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
-
-            /* Fill the log window with a listbox */
-            RECT lrc;
-            GetClientRect(d->log_hwnd, &lrc);
-            d->log_list_hwnd = CreateWindowExW(
-                0, L"LISTBOX", NULL,
-                WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_EXTENDEDSEL | LBS_HASSTRINGS,
-                0, 0, lrc.right, lrc.bottom,
-                d->log_hwnd, (HMENU)(INT_PTR)IDC_LOG_LIST, d->hInstance, NULL);
-
-            /* Subclass the listbox so Ctrl+A / Ctrl+C work when it has focus */
-            if (d->log_list_hwnd)
-                g_orig_listbox_proc = (WNDPROC)SetWindowLongPtrW(
-                    d->log_list_hwnd, GWLP_WNDPROC, (LONG_PTR)idd_log_listbox_proc);
-
-            font = CreateFontW(-12, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                               DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                               CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
-                               FIXED_PITCH | FF_MODERN, L"Consolas");
-            if (font && d->log_list_hwnd)
-                SendMessageW(d->log_list_hwnd, WM_SETFONT, (WPARAM)font, TRUE);
-            if (d->log_list_hwnd) {
-                idd_dark_menus(d->log_list_hwnd);
-                SetWindowTheme(d->log_list_hwnd, L"DarkMode_Explorer", NULL);   /* dark scroll bar */
-            }
-        }
-        idd_log(d, L"IDD display started.");
-    }
+    idd_log(d, L"IDD display started.");
 
     /* Initialize D3D11 */
     if (!d3d_init(d)) {
@@ -5596,7 +5483,33 @@ static LRESULT CALLBACK idd_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         idd_resume_absolute_mouse(d, NULL);
 
     switch (msg) {
+    case WM_CONTEXTMENU:
+        /* Right-click on the title bar or the icon: the WinUI flyout, not
+           the system's menu. */
+        if (d && (HWND)wp == hwnd && lp != -1) {
+            POINT pt = { (int)(short)LOWORD(lp), (int)(short)HIWORD(lp) };
+            LRESULT hit = SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(pt.x, pt.y));
+            if (hit == HTCAPTION || hit == HTSYSMENU) {
+                idd_title_menu(d, pt);
+                return 0;
+            }
+        }
+        break;
+
     case WM_SYSCOMMAND:
+        /* Alt+Space and a click on the icon open the same flyout. */
+        if (d && ((wp & 0xFFF0) == SC_KEYMENU && lp == L' ' ||
+                  (wp & 0xFFF0) == SC_MOUSEMENU)) {
+            POINT pt;
+            RECT wr, cr;
+            GetWindowRect(hwnd, &wr);
+            GetClientRect(hwnd, &cr);
+            MapWindowPoints(hwnd, NULL, (POINT *)&cr, 2);
+            pt.x = wr.left + tb_scale(d, 8);
+            pt.y = cr.top;
+            idd_title_menu(d, pt);
+            return 0;
+        }
         if (d && d->mode_supported) {
             UINT id = (UINT)(wp & 0xFFF0);
             BOOL handled = FALSE;
@@ -5696,17 +5609,8 @@ static LRESULT CALLBACK idd_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         if (d && idd_usb_command(d, (UINT)(wp & 0xFFF0))) return 0;
         if (d && (wp & 0xFFF0) == IDM_SHOW_LOG) {
-            /* Reveal the log window (hidden by default). Closing it via its
-               own [X] just hides it again (see idd_log_proc WM_CLOSE), so
-               this item can re-open it any number of times. */
-            if (d->log_hwnd && IsWindow(d->log_hwnd)) {
-                if (IsIconic(d->log_hwnd))
-                    ShowWindow(d->log_hwnd, SW_RESTORE);
-                else
-                    ShowWindow(d->log_hwnd, SW_SHOW);
-                BringWindowToTop(d->log_hwnd);
-                SetForegroundWindow(d->log_hwnd);
-            }
+            /* The window's lines are in App Sandbox's Activity page. */
+            ui_shell_show_page(L"activity");
             return 0;
         }
         break;
@@ -5729,7 +5633,6 @@ static LRESULT CALLBACK idd_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             d->stop = TRUE;
             idd_update_relative_mouse(d);
             tb_hide(d);
-            if (d->log_hwnd && IsWindow(d->log_hwnd)) ShowWindow(d->log_hwnd, SW_HIDE);
             ShowWindow(hwnd, SW_HIDE);
             idd_wake_threads(d);
 
@@ -5751,12 +5654,6 @@ static LRESULT CALLBACK idd_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             idd_join_thread(d, &d->gamepad_thread, L"controller", 5000);
 
             d->open = FALSE;
-
-            /* Close the separate log window */
-            if (d->log_hwnd && IsWindow(d->log_hwnd))
-                DestroyWindow(d->log_hwnd);
-            d->log_hwnd = NULL;
-            d->log_list_hwnd = NULL;
 
             /* Clean up D3D11 */
             d3d_cleanup(d);
@@ -5782,7 +5679,7 @@ static LRESULT CALLBACK idd_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         KillTimer(hwnd, IDT_PRESENT);
         KillTimer(hwnd, IDT_TOOLBAR);
         if (d && d->toolbar_hwnd) {
-            DestroyWindow(d->toolbar_hwnd);     /* also destroys its tooltips */
+            DestroyWindow(d->toolbar_hwnd);     /* also destroys its tooltip (owned) */
             d->toolbar_hwnd = NULL;
             d->toolbar_tip = NULL;
         }
@@ -5989,11 +5886,6 @@ static LRESULT CALLBACK idd_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             InterlockedExchange(&d->frame_msg_pending, 0);
             d3d_render_frame(d);
         }
-        return 0;
-
-    case WM_IDD_LOG:
-        if (d && lp) idd_log_add(d, (const wchar_t *)lp);
-        free((void *)lp);
         return 0;
 
     case WM_CLIPBOARDUPDATE:

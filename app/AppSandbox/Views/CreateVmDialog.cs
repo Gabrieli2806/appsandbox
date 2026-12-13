@@ -94,7 +94,10 @@ internal sealed partial class CreateVmDialog
         folderLine.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         folderLine.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var browseFolder = new Button { Content = Loc.Get("Common_Browse") };
-        browseFolder.Click += (_, _) => HostBridge.Send("browseDiskDirectory", ("path", _diskFolder.Text.Trim()));
+        browseFolder.Click += async (_, _) =>
+        {
+            if (await Pickers.Folder() is { } folder) _diskFolder.Text = folder;
+        };
         folderLine.Children.Add(_diskFolder);
         Grid.SetColumn(browseFolder, 1);
         folderLine.Children.Add(browseFolder);
@@ -168,7 +171,10 @@ internal sealed partial class CreateVmDialog
             _deleteTemplate.IsEnabled = _template.SelectedIndex > 0;
             Changed();
         };
-        _browseImage.Click += (_, _) => HostBridge.Send("browseImage");
+        _browseImage.Click += async (_, _) =>
+        {
+            if (await Pickers.File(".iso") is { } iso) _image.Text = iso;
+        };
         _disk.ValueChanged += (_, _) => Changed();
         _ram.ValueChanged += (_, _) => Changed();
         _cores.ValueChanged += (_, _) => Changed();
@@ -194,8 +200,6 @@ internal sealed partial class CreateVmDialog
     private async Task RunAsync()
     {
         S.CreateResult += OnCreateResult;
-        S.IsoPicked += OnIsoPicked;
-        S.DiskDirectoryPicked += OnFolderPicked;
         S.DiskSpace += OnDiskSpace;
         S.Changed += OnStateChanged;
         try
@@ -205,8 +209,6 @@ internal sealed partial class CreateVmDialog
         finally
         {
             S.CreateResult -= OnCreateResult;
-            S.IsoPicked -= OnIsoPicked;
-            S.DiskDirectoryPicked -= OnFolderPicked;
             S.DiskSpace -= OnDiskSpace;
             S.Changed -= OnStateChanged;
             _diskTimer.Stop();
@@ -223,16 +225,6 @@ internal sealed partial class CreateVmDialog
     {
         FillTemplates();
         Validate();
-    }
-
-    private void OnIsoPicked(string path)
-    {
-        if (path.Length > 0) _image.Text = path;
-    }
-
-    private void OnFolderPicked(string path)
-    {
-        if (path.Length > 0) _diskFolder.Text = path;
     }
 
     private void Changed()

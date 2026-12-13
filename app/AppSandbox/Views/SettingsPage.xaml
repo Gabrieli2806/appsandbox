@@ -40,8 +40,8 @@
                         <TextBlock x:Uid="SettingsCloseDesc" Style="{StaticResource RowDescriptionStyle}" />
                     </StackPanel>
                     <ComboBox x:Name="CloseCombo" Grid.Column="2" Width="240" VerticalAlignment="Center" SelectionChanged="Close_Changed">
-                        <ComboBoxItem x:Uid="CloseAsk" Tag="ask" />
                         <ComboBoxItem x:Uid="CloseTray" Tag="tray" />
+                        <ComboBoxItem x:Uid="CloseAsk" Tag="ask" />
                     </ComboBox>
                 </Grid>
             </Border>

@@ -97,6 +97,11 @@ void tbp_dialog_layout(const TbpDialog *dlg, UINT dpi, TbpDialogLayout *out);
 
 BOOL tbp_paint_dialog(HDC dc, const TbpDialog *dlg, const TbpDialogLayout *lay, UINT dpi, UINT32 accent);
 
+/* ---- Tooltip (WinUI ToolTip: dark, rounded, 12 px text, wraps at 320) ---- */
+
+void tbp_tooltip_size(const wchar_t *text, UINT dpi, int *w, int *h);
+BOOL tbp_paint_tooltip(HDC dc, int w, int h, UINT dpi, const wchar_t *text);
+
 /* The accent colour WinUI uses for filled controls on a dark surface
    (the system accent's "light 2" shade), as 0xRRGGBB. */
 UINT32 tbp_accent_color(void);
