@@ -52,6 +52,7 @@
                  folded to icons there is no room for it. -->
             <NavigationView.PaneFooter>
                 <Border x:Name="HostCard"
+                        Visibility="Collapsed"
                         Margin="12,0,12,8"
                         Padding="12"
                         Style="{StaticResource CardStyle}">

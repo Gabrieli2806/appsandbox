@@ -72,8 +72,13 @@ public sealed partial class MainWindow : Window
 
         AppWindow.Closing += OnClosing;
         Closed += OnClosed;
-        NavView.PaneOpening += (_, _) => HostCard.Visibility = Visibility.Visible;
-        NavView.PaneClosing += (_, _) => HostCard.Visibility = Visibility.Collapsed;
+        // The host card fits only the open pane. It follows IsPaneOpen itself, not PaneOpening/PaneClosing:
+        // the pane starts folded (StartCollapsed) without a PaneClosing, and the card squeezed into the
+        // strip of icons hid them until the pane was opened and closed once.
+        void SyncHostCard() => HostCard.Visibility = NavView.IsPaneOpen ? Visibility.Visible : Visibility.Collapsed;
+        NavView.RegisterPropertyChangedCallback(NavigationView.IsPaneOpenProperty, (_, _) => SyncHostCard());
+        NavView.Loaded += (_, _) => SyncHostCard();
+        SyncHostCard();
 
         S.Attach();
         S.Changed += OnStateChanged;
