@@ -31,8 +31,8 @@ internal static class WelcomeDialog
             ("", Loc.Get("Welcome_3aTitle"), Loc.Get("Welcome_3aText")),
             ("", Loc.Get("Welcome_3bTitle"), Loc.Get("Welcome_3bText")),
             ("", Loc.Get("Welcome_3cTitle"), Loc.Get("Welcome_3cText")),
-            ("", Loc.Get("Welcome_3dTitle"), Loc.Get("Welcome_3dText")),
-            ("", Loc.Get("Welcome_3eTitle"), Loc.Get("Welcome_3eText")),
+            ("\uE99A", Loc.Get("Welcome_3dTitle"), Loc.Get("Welcome_3dText")),
+            ("\uE714", Loc.Get("Welcome_3eTitle"), Loc.Get("Welcome_3eText")),
         ]),
         new("", Loc.Get("Welcome_4Title"), Loc.Get("Welcome_4Text"),
         [
@@ -49,10 +49,10 @@ internal static class WelcomeDialog
         await ShowAsync();
     }
 
-    public static async Task ShowAsync()
+    public static async Task ShowAsync(int start = 0, bool save = true)
     {
         var pages = Pages();
-        int index = 0;
+        int index = Math.Clamp(start, 0, pages.Length - 1);
 
         var body = new StackPanel { Spacing = 16, MinWidth = 440 };
         var pips = new PipsPager
@@ -99,6 +99,7 @@ internal static class WelcomeDialog
 
         Render();
         await Dialogs.ShowAsync(dialog);
+        if (!save) return;
         UiSettings.Current.WelcomeShown = true;
         UiSettings.Current.Save();
     }

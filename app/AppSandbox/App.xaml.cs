@@ -7,6 +7,13 @@ public partial class App : Application
     /// <summary>Started by a VM shortcut: the manager's window stays out of the way.</summary>
     public static bool StartInTray { get; set; }
 
+#if DEBUG
+    /// <summary>ASB_UI_SHOT: render pages to files off screen (ShotRunner); the window is never activated.</summary>
+    public static bool ShotMode => ShotRunner.Folder is not null;
+#else
+    public const bool ShotMode = false;
+#endif
+
     /// <summary>The headless service is running: only a window that says so, no host.</summary>
     public static bool ServiceRunning { get; set; }
 
@@ -36,6 +43,13 @@ public partial class App : Application
             return;
         }
         _window = new MainWindow();
+        if (ShotMode)
+        {
+            // Off every screen, shown without activation: it renders, nobody sees it.
+            _window.AppWindow.Move(new Windows.Graphics.PointInt32(-12000, -12000));
+            _window.AppWindow.Show(false);
+            return;
+        }
         if (!StartInTray) _window.Activate();
     }
 }

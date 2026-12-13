@@ -122,7 +122,7 @@ public sealed partial class MainWindow : Window
         OnStateChanged();
 
         // The quick overview, once, on the first start that shows the window (not a VM shortcut).
-        if (!App.StartInTray)
+        if (!App.StartInTray && !App.ShotMode)
         {
             DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, async () =>
             {
@@ -131,6 +131,10 @@ public sealed partial class MainWindow : Window
             });
         }
 #if DEBUG
+        // Debug builds only: every page and dialog to PNG files, off screen (ASB_UI_SHOT).
+        if (App.ShotMode)
+            DispatcherQueue.TryEnqueue(async () => await ShotRunner.RunAsync(this,
+                Environment.GetEnvironmentVariable("ASB_UI_SHOT_VM") ?? "", Environment.GetEnvironmentVariable("ASB_UI_SHOT_SNAPVM") ?? ""));
         // Debug builds only: open on a given page, for looking at the shell.
         // ASB_UI_PAGE = settings | activity | create | tray | vm:<id>|<section>
         if (Environment.GetEnvironmentVariable("ASB_UI_PAGE") is { Length: > 0 } page)
@@ -204,7 +208,7 @@ public sealed partial class MainWindow : Window
     /// <summary>Brings the window back from the tray or from behind other windows, on the page asked for.</summary>
     public void ShowPage(string page, bool navigate = true)
     {
-        this.BringToFront();
+        if (!App.ShotMode) this.BringToFront();
         if (!navigate) return;
 
         _selectingWithoutNavigation = true;
@@ -301,6 +305,11 @@ public sealed partial class MainWindow : Window
     /// A question the host waits on (exiting with VMs running, VMs that did not shut down). The window comes
     /// up first: tray Quit asks it while the window is hidden, and a ContentDialog needs it on screen.
     /// </summary>
+#if DEBUG
+    /// <summary>ShotRunner: show a host question without a host.</summary>
+    public void AskForShot(HostQuestion q) => _ = AskAsync(q);
+#endif
+
     private async Task AskAsync(HostQuestion q)
     {
         // The host keeps the question open until it gets an answer: always send one.
