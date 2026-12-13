@@ -441,7 +441,10 @@ static DWORD WINAPI disk_space_thread(LPVOID param)
 /* The Extras page: whether what the optional features need is on this PC.
    A worker thread (the feature query and the WinDbg lookup are slow); the
    answer goes to the shell from the window thread, like diskSpace. */
-static void send_extras(void)
+/* Twice: the quick checks first, then again with the debugger lookup, which
+   can take seconds (it may start PowerShell). Once the engine has started
+   the feature is on; DISM is asked only when it has not. */
+static void send_extras_part(BOOL vm_platform, BOOL with_debugger)
 {
     wchar_t *response = (wchar_t *)HeapAlloc(GetProcessHeap(), 0, 512 * sizeof(wchar_t));
     JsonBuilder jb;
@@ -449,13 +452,21 @@ static void send_extras(void)
     jb_init(&jb, response, 512);
     jb_object_begin(&jb);
     jb_string(&jb, L"type", L"extras");
-    jb_bool(&jb, L"vmPlatform", prereq_is_feature_enabled(L"VirtualMachinePlatform"));
+    jb_bool(&jb, L"vmPlatform", vm_platform);
     jb_bool(&jb, L"usbHost", vm_usb_host_ready());
     jb_bool(&jb, L"hevc", vm_display_idd_hevc_supported());
-    jb_bool(&jb, L"debugger", mcp_host_debugger_present());
+    jb_bool(&jb, L"debuggerChecked", with_debugger);
+    jb_bool(&jb, L"debugger", with_debugger && mcp_host_debugger_present());
     jb_object_end(&jb);
     if (!PostMessageW(g_hwnd_main, WM_DISK_SPACE, 0, (LPARAM)response))
         HeapFree(GetProcessHeap(), 0, response);
+}
+
+static void send_extras(void)
+{
+    BOOL vm_platform = g_prereq_ok || prereq_is_feature_enabled(L"VirtualMachinePlatform");
+    send_extras_part(vm_platform, FALSE);
+    send_extras_part(vm_platform, TRUE);
 }
 
 static DWORD WINAPI extras_thread(LPVOID param)

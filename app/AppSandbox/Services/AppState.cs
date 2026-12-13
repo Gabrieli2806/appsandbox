@@ -183,7 +183,8 @@ public sealed class AppState
                 break;
 
             case "extras":
-                Extras = new(m.Bool("vmPlatform"), m.Bool("usbHost"), m.Bool("hevc"), m.Bool("debugger"));
+                Extras = new(m.Bool("vmPlatform"), m.Bool("usbHost"), m.Bool("hevc"),
+                    !m.TryGetProperty("debuggerChecked", out _) || m.Bool("debuggerChecked") ? m.Bool("debugger") : null);
                 ExtrasChanged?.Invoke();
                 break;
 

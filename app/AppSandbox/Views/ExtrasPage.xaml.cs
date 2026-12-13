@@ -57,11 +57,12 @@ public sealed partial class ExtrasPage : Page
         Cards.Children.Add(Card("", "Extras_Usb", Need.Optional, Of(e => e.UsbHost),
             Of(e => e.UsbHost) == State.Missing ? Action("Extras_UsbInstall", false, () => _ = InstallUsbAsync()) : null,
             Action("Extras_LearnMore", false, () => Link("usbipd"), link: true)));
-        Cards.Children.Add(Card("", "Extras_TestMode", Need.Optional, State.PerVm, null));
+        Cards.Children.Add(Card("", "Extras_TestMode", Need.Optional, State.PerVm));
         Cards.Children.Add(Card("", "Extras_Mcp", Need.Optional, S.Mcp.Enabled ? State.Ready : State.Missing,
             Action(S.Mcp.Enabled ? "Extras_McpOpen" : "Extras_McpTurnOn", false, () => MainWindow.Current?.ShowPage("settings"))));
-        Cards.Children.Add(Card("", "Extras_Debugger", Need.Optional, Of(e => e.Debugger),
-            Of(e => e.Debugger) == State.Missing ? Action("Extras_DebuggerGet", false, () => Link("windbg")) : null));
+        State debugger = x?.Debugger is { } found ? (found ? State.Ready : State.Missing) : State.Checking;
+        Cards.Children.Add(Card("\uEBE8", "Extras_Debugger", Need.Optional, debugger,
+            debugger == State.Missing ? Action("Extras_DebuggerGet", false, () => Link("windbg")) : null));
     }
 
     private static void Link(string which) => HostBridge.Send("openLink", ("which", which));
@@ -108,7 +109,7 @@ public sealed partial class ExtrasPage : Page
         Grid.SetColumn(words, 1);
 
         var buttons = new StackPanel { Orientation = Orientation.Vertical, Spacing = 6, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
-        foreach (var a in actions) if (a is not null) buttons.Children.Add(a);
+        foreach (var a in actions ?? []) if (a is not null) buttons.Children.Add(a);
         Grid.SetColumn(buttons, 2);
 
         grid.Children.Add(icon);
