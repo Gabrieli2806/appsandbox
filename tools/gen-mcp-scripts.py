@@ -58,7 +58,8 @@ def main():
         with open(OUT, encoding="utf-8", newline="") as f:
             current = f.read()
     if "--check" in sys.argv:
-        if current != text:
+        # A Linux checkout has LF where Windows has CRLF: compare the text, not the line ends.
+        if current is None or current.replace("\r\n", "\n") != text.replace("\r\n", "\n"):
             print("src/app_win/mcp_scripts.h is out of date: run python tools/gen-mcp-scripts.py")
             return 1
         return 0

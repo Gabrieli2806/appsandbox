@@ -6,7 +6,11 @@
 # (app\AppSandbox) around it with the .NET SDK, and signs the package with a
 # test certificate (packaging\msix\make-msix.ps1).
 #
-# Pushing to a release/** branch also publishes the package as a GitHub pre-release.
+# One build per version: a push to a release/** branch that changes
+# Directory.Build.props starts it, and it builds and publishes a pre-release
+# (tag test-v<major.minor.patch>) only when that version has none yet. To get
+# a new test build, raise AsbVersionPatch (or Minor/Major). Run it by hand
+# (Actions > Run workflow) to build the current version again.
 name: Windows test build
 
 on:
@@ -14,12 +18,42 @@ on:
   push:
     branches:
       - 'release/**'
+    paths:
+      - 'Directory.Build.props'
 
 permissions:
   contents: write
 
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.version.outputs.build }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is this version new?
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          part() { grep -oP "(?<=<AsbVersion$1>)[0-9]+" Directory.Build.props | head -1; }
+          ver="$(part Major).$(part Minor).$(part Patch)"
+          tag="test-v$ver"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "build=true" >> "$GITHUB_OUTPUT"; echo "tag=$tag-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+            else
+              echo "::notice::Version $ver already has a test build ($tag). Raise the version in Directory.Build.props for a new one."
+              echo "build=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"; echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
     runs-on: windows-2022
     timeout-minutes: 90
     env:
@@ -34,7 +68,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       # cmd, not pwsh: the driver packages' post-build steps run Windows
       # PowerShell 5, which cannot load its own modules when it inherits
@@ -73,10 +107,19 @@ jobs:
           "ver=$ver" >> $env:GITHUB_OUTPUT
           "name=AppSandbox-$ver.${{ github.run_number }}-test-$($env:GITHUB_SHA.Substring(0, 7))-win-x64" >> $env:GITHUB_OUTPUT
 
+      # G2806.Common comes from the local feed on the owner's PC; here, from a release asset.
+      - name: Get the G2806.Common package
+        id: g2806
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./tools/ci/get-g2806-packages.ps1
+
       # The app and its MSIX (self-signed test certificate;
       # Install-AppSandbox.ps1 trusts the certificate and installs).
       - name: Build the app and package the MSIX
         id: msix
+        if: steps.g2806.outputs.found == 'true'
         shell: pwsh
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'msix'
@@ -88,17 +131,18 @@ jobs:
           "zip=$zip" >> $env:GITHUB_OUTPUT
 
       - uses: actions/upload-artifact@v4
+        if: steps.g2806.outputs.found == 'true'
         with:
           name: ${{ steps.native.outputs.name }}-msix
           path: ${{ steps.msix.outputs.zip }}
 
       - name: Publish pre-release
-        if: startsWith(github.ref, 'refs/heads/release/')
+        if: startsWith(github.ref, 'refs/heads/release/') && steps.g2806.outputs.found == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "test-build-${{ github.run_number }}"
+          $tag = "${{ needs.gate.outputs.tag }}"
           $notes = @"
           **Test build** from ``${{ github.ref_name }}`` (commit ${{ github.sha }}).
 
@@ -107,4 +151,4 @@ jobs:
           - Guest components of existing Windows VMs are updated before their next start; the audio driver only changes in new VMs.
           "@
           gh release create $tag "${{ steps.msix.outputs.zip }}" --prerelease --target "${{ github.sha }}" `
-            --title "Test build ${{ github.run_number }} (${{ github.ref_name }})" --notes $notes
+            --title "Test build $tag (${{ github.ref_name }})" --notes $notes

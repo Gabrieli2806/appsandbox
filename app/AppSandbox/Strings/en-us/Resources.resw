@@ -523,4 +523,12 @@ A VM may be waiting for an app inside it to close, or it has no guest agent to r
   <data name="SettingsPrivacyButton.Content" xml:space="preserve"><value>Privacy</value></data>
   <data name="Extras_StateOn" xml:space="preserve"><value>On</value></data>
   <data name="Extras_StateOff" xml:space="preserve"><value>Off</value></data>
+  <data name="SettingsGpuResetTitle.Text" xml:space="preserve"><value>If the screen freezes</value></data>
+  <data name="SettingsGpuResetDesc.Text" xml:space="preserve"><value>If this PC's screen freezes, goes black or flickers while a VM is using the GPU, press Win + Ctrl + Shift + B. Windows restarts the graphics driver: the screen goes dark for a moment and comes back; open apps and VMs keep running.</value></data>
+  <data name="Welcome_4dTitle" xml:space="preserve"><value>If the screen freezes</value></data>
+  <data name="Welcome_4dText" xml:space="preserve"><value>Press Win + Ctrl + Shift + B. Windows restarts the graphics driver and the screen comes back in a moment; your apps and VMs keep running.</value></data>
+  <data name="KeyWin.Text" xml:space="preserve"><value>Win</value></data>
+  <data name="KeyCtrl.Text" xml:space="preserve"><value>Ctrl</value></data>
+  <data name="KeyShift.Text" xml:space="preserve"><value>Shift</value></data>
+  <data name="KeyB.Text" xml:space="preserve"><value>B</value></data>
 </root>

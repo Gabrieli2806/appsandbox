@@ -908,7 +908,7 @@ static BOOL VddPollHostRequests(VDD_SWAP_PROC* proc)
         if (r == 0) return TRUE;
         if (r < 0) return FALSE;
 
-        VDD_WIRE_MODE_REQUEST req;
+        VDD_WIRE_MODE_REQUEST req = {};   /* C4701 on ARM64 otherwise (/WX) */
         int got = 0;
         while (got < (int)sizeof(req)) {
             int n = asb_recv(c, (char*)&req + got, (int)sizeof(req) - got);

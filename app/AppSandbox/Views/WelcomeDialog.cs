@@ -38,6 +38,7 @@ internal static class WelcomeDialog
         [
             ("", Loc.Get("Welcome_4aTitle"), Loc.Get("Welcome_4aText")),
             ("", Loc.Get("Welcome_4bTitle"), Loc.Get("Welcome_4bText")),
+            ("\uE7BA", Loc.Get("Welcome_4dTitle"), Loc.Get("Welcome_4dText")),
             ("", Loc.Get("Welcome_4cTitle"), Loc.Get("Welcome_4cText")),
         ]),
     ];

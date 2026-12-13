@@ -37,7 +37,7 @@ paths for them back.
 | `tools/sign/` | Release/sign scripts (EV signing needs the owner's hardware key) |
 | `packaging/msix/` | `make-msix.ps1`: builds the app around a native build, signs the MSIX, writes `Install-AppSandbox.ps1` |
 | `vendor/` | devcon |
-| `.github/workflows/` | `windows-test-build.yml` (native Release x64 build, the app, signed MSIX, pre-release `test-build-N` on `release/**` pushes), `ci.yml` (native x64 + ARM64 and the app on PRs and other branches, `tools/check-sources.py`, generated MCP scripts), `codeql.yml` (CodeQL for the host C/C++) |
+| `.github/workflows/` | `windows-test-build.yml` (native Release x64 build, the app, signed MSIX, pre-release `test-v<major.minor.patch>`, once per version: it runs when a `release/**` push changes `Directory.Build.props` and skips a version that already has one), `ci.yml` (native x64 + ARM64 and the app on PRs and other branches, `tools/check-sources.py`, generated MCP scripts), `codeql.yml` (CodeQL for the host C/C++) |
 
 Stale, ignore: `tools/agent/build.cmd`, `tools/agent/deploy.bat`, the
 `src\ui.h` entry in `AppSandboxCore.vcxproj`.
@@ -606,8 +606,13 @@ the contract shared by the owner's apps (`..\CLAUDE.md`, section "MCP", and `..\
 
 - Small, focused commits; message explains why. Keep comments describing
   behaviour, not history.
-- Test builds: push to `release/test` (fork) → CI publishes `test-build-N`
-  (`*-msix.zip`: the package, its test certificate, `Install-AppSandbox.ps1`).
+- Test builds: raise `AsbVersionPatch` in `Directory.Build.props` and push to
+  `release/test` (fork) → CI publishes `test-v<version>` (one per version;
+  Actions > Run workflow builds the same version again). Both workflows
+  take G2806.Common from the `deps-g2806` release of this repository
+  (`tools/ci/get-g2806-packages.ps1`); without it they skip the app build.
+  Between versions, package locally with `make-msix.ps1`. The release holds
+  `*-msix.zip`: the package, its test certificate, `Install-AppSandbox.ps1`.
 - When unsure whether a change reaches existing VMs, assume it does not and
   check rule 3.
 
@@ -618,7 +623,7 @@ agent. Keep it short and current.
 
 - **Branches** (fork `Gabrieli2806/appsandbox`): the WinUI app is on
   `feature/winui`; `release/test` is fast-forwarded to the branch being
-  tested and CI ("Windows test build") publishes `test-build-N`
+  tested and CI ("Windows test build") publishes `test-v<version>` once per version
   (`*-msix.zip`). Also on push: `ci.yml` and CodeQL. Upstream is
   `jamesstringer90/appsandbox` (`main`).
 - **WinUI app** (1.0.0; 0.2.0 before the Store preparation): Linux guests and the macOS host removed; the

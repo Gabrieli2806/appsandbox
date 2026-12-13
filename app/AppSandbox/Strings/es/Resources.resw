@@ -523,4 +523,12 @@ Una VM puede estar esperando a que se cierre una app dentro de ella, o no tiene 
   <data name="SettingsPrivacyButton.Content" xml:space="preserve"><value>Privacidad</value></data>
   <data name="Extras_StateOn" xml:space="preserve"><value>Activado</value></data>
   <data name="Extras_StateOff" xml:space="preserve"><value>Desactivado</value></data>
+  <data name="SettingsGpuResetTitle.Text" xml:space="preserve"><value>Si la pantalla se congela</value></data>
+  <data name="SettingsGpuResetDesc.Text" xml:space="preserve"><value>Si la pantalla de este PC se congela, se queda en negro o parpadea mientras una VM usa la GPU, pulsa Win + Ctrl + Mayús + B. Windows reinicia el driver gráfico: la pantalla se apaga un momento y vuelve; las apps y las VM abiertas siguen funcionando.</value></data>
+  <data name="Welcome_4dTitle" xml:space="preserve"><value>Si la pantalla se congela</value></data>
+  <data name="Welcome_4dText" xml:space="preserve"><value>Pulsa Win + Ctrl + Mayús + B. Windows reinicia el driver gráfico y la pantalla vuelve en un momento; tus apps y VM siguen funcionando.</value></data>
+  <data name="KeyWin.Text" xml:space="preserve"><value>Win</value></data>
+  <data name="KeyCtrl.Text" xml:space="preserve"><value>Ctrl</value></data>
+  <data name="KeyShift.Text" xml:space="preserve"><value>Mayús</value></data>
+  <data name="KeyB.Text" xml:space="preserve"><value>B</value></data>
 </root>

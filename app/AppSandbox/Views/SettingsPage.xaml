@@ -105,6 +105,23 @@
                 </Grid>
             </Border>
 
+            <!-- Help only: the Windows shortcut that restarts the graphics driver. -->
+            <Border Style="{StaticResource CardStyle}">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <FontIcon Glyph="&#xE7BA;" Style="{StaticResource RowGlyphStyle}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Uid="SettingsGpuResetTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Uid="SettingsGpuResetDesc" Style="{StaticResource RowDescriptionStyle}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <Border Style="{StaticResource KeycapStyle}"><TextBlock x:Uid="KeyWin" Style="{StaticResource KeycapTextStyle}" /></Border>
+                        <Border Style="{StaticResource KeycapStyle}"><TextBlock x:Uid="KeyCtrl" Style="{StaticResource KeycapTextStyle}" /></Border>
+                        <Border Style="{StaticResource KeycapStyle}"><TextBlock x:Uid="KeyShift" Style="{StaticResource KeycapTextStyle}" /></Border>
+                        <Border Style="{StaticResource KeycapStyle}"><TextBlock x:Uid="KeyB" Style="{StaticResource KeycapTextStyle}" /></Border>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
             <!-- ───────────── AI agents (MCP) ───────────── -->
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="0,16,0,4">
                 <FontIcon Glyph="&#xE99A;" Style="{StaticResource SectionGlyphStyle}" />
