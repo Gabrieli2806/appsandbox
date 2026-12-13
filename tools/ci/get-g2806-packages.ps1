@@ -6,7 +6,7 @@
 # Writes found=true|false to $GITHUB_OUTPUT: without the assets the app cannot
 # be built, and the workflows skip that step instead of failing.
 param([string]$Tag = 'deps-g2806')
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'
 
 $feed = Join-Path (Split-Path $PWD -Parent) 'packages'
 New-Item -ItemType Directory -Force $feed | Out-Null
@@ -24,3 +24,5 @@ if ($found) {
     Write-Host "::warning::No G2806.Common package in the '$Tag' release of this repository; the app is not built. Upload G2806.Common.<version>.nupkg there (the version in app\AppSandbox\AppSandbox.csproj)."
 }
 "found=$($found.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+# A missing package is a warning, not a failed step (Actions ends a pwsh step with gh's exit code).
+exit 0
