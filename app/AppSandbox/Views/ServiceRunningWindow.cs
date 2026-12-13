@@ -12,6 +12,20 @@ internal static class ServiceRunningWindow
 {
     public static void ShowAndExit()
     {
+        // The crash handler keeps the process alive: an error here must not leave it running unseen.
+        try
+        {
+            Show();
+        }
+        catch (Exception ex)
+        {
+            UiSettings.Log("Service notice: " + ex.Message);
+            Application.Current.Exit();
+        }
+    }
+
+    private static void Show()
+    {
         var window = new Window { Title = "App Sandbox", SystemBackdrop = new MicaBackdrop() };
 
         var ok = new Button

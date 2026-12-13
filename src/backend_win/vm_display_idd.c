@@ -3048,8 +3048,6 @@ static void idd_install_kbd_hook(VmDisplayIdd *d)
                                      d->hInstance, 0);
     if (!d->kbd_hook)
         idd_log(d, L"Hotkey hook install failed (err %lu).", GetLastError());
-    else
-        idd_log(d, L"Hotkey capture enabled.");
 }
 
 static void idd_remove_kbd_hook(VmDisplayIdd *d)
@@ -3057,7 +3055,6 @@ static void idd_remove_kbd_hook(VmDisplayIdd *d)
     if (d->kbd_hook) {
         UnhookWindowsHookEx(d->kbd_hook);
         d->kbd_hook = NULL;
-        idd_log(d, L"Hotkey capture disabled.");
     }
     t_hook_display = NULL;
 }
@@ -4791,6 +4788,7 @@ static DWORD WINAPI idd_recv_thread_proc(LPVOID param)
     {
         SOCKET input_s = INVALID_SOCKET;
         int quick_drops = 0;   /* drops in a row without a frame in between */
+        BOOL wait_logged = FALSE;  /* "no frame service yet" said for this outage */
 
     while (!d->stop) {
         SOCKET s;
@@ -4832,14 +4830,16 @@ static DWORD WINAPI idd_recv_thread_proc(LPVOID param)
             GUID svc;
             BOOL quick = idd_frame_just_lost(d);
             hcs_service_guid(d->os_type, 2, &svc);
-            if (!quick) idd_log(d, L"Connecting to frame service...");
+            /* Once per outage, not every 3 s while the guest has no driver. */
+            if (!quick && !wait_logged) idd_log(d, L"Connecting to frame service...");
             s = connect_to_hv_service(&d->runtime_id, &svc, quick ? 300 : 3000);
             if (s == INVALID_SOCKET) {
                 int wait;
                 if (quick) {
                     Sleep(40);
                 } else {
-                    idd_log(d, L"Connection failed, retrying in 3s.");
+                    if (!wait_logged) idd_log(d, L"No frame service yet; retrying every 3 s.");
+                    wait_logged = TRUE;
                     for (wait = 0; wait < 3000 && !d->stop; wait += 500)
                         Sleep(500);
                 }
@@ -4848,6 +4848,7 @@ static DWORD WINAPI idd_recv_thread_proc(LPVOID param)
         }
 
         idd_log(d, L"Frame channel connected.");
+        wait_logged = FALSE;
         InterlockedExchange(&d->guest_driver, -1);
         InterlockedExchange(&d->video_active, 0);
         InterlockedExchange(&d->video_status_hr, 0);

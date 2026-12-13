@@ -23,6 +23,7 @@ internal static class Pickers
         catch (Exception ex)
         {
             UiSettings.Log("File picker: " + ex.Message);
+            await Dialogs.Alert(Loc.Get("Picker_FailedTitle"), Loc.GetFormat("Picker_FailedMessage", ex.Message));
             return null;
         }
     }
@@ -40,6 +41,7 @@ internal static class Pickers
         catch (Exception ex)
         {
             UiSettings.Log("Folder picker: " + ex.Message);
+            await Dialogs.Alert(Loc.Get("Picker_FailedTitle"), Loc.GetFormat("Picker_FailedMessage", ex.Message));
             return null;
         }
     }

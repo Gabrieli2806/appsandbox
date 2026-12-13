@@ -2050,7 +2050,10 @@ static void confirm_exit(HWND hwnd, BOOL from_close)
     }
     count_vm_activity(&running, &busy);
     if (!running && !busy) { DestroyWindow(hwnd); return; }
-    if (g_question_open) return;          /* the question is already on screen */
+    if (g_question_open) {                /* the question is already open: bring it up */
+        shell_show(TRUE);
+        return;
+    }
 
     g_question_open = TRUE;
     g_question_from_close = from_close;
@@ -3554,14 +3557,26 @@ static LRESULT main_wnd_proc_handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (g_question_open && seq == (int)g_question_seq) {
                 BOOL from_close = g_question_from_close;
                 g_question_open = FALSE;
-                if (wcscmp(id, L"exit") == 0) confirm_exit_answer(hwnd, choice, dont_ask, from_close);
-                else if (wcscmp(id, L"exitTimeout") == 0) exit_timeout_answer(hwnd, choice);
+                if (wcscmp(id, L"exit") == 0) {
+                    /* The question did not hold the host: a VM operation may
+                       have started while it was open (the local API, MCP).
+                       Exiting waits for it; hiding does not need to. */
+                    BOOL exiting = wcscmp(choice, L"shutdown") == 0 || wcscmp(choice, L"exitNow") == 0;
+                    if (exiting && (g_command_depth || asb_api_busy() || g_bg_op))
+                        ui_notice(L"info", L"App Sandbox is finishing a VM operation. Try again in a moment.");
+                    else
+                        confirm_exit_answer(hwnd, choice, dont_ask, from_close);
+                } else if (wcscmp(id, L"exitTimeout") == 0) {
+                    exit_timeout_answer(hwnd, choice);
+                }
             }
         } else if (wcscmp(action, L"requestExit") == 0) {
             /* {fromClose}: the window's close button, or Quit in the tray. */
             BOOL from_close = FALSE;
             json_get_bool(json, L"fromClose", &from_close);
-            if (g_command_depth || asb_api_busy()) {
+            if (from_close && asb_get_suppress_tray_warn() && !g_exit_waiting) {
+                shell_hide_closed();       /* hiding never interrupts anything */
+            } else if (g_command_depth || asb_api_busy()) {
                 /* a dialog or command is open: it is answered first */
             } else if (g_bg_op) {
                 ui_notice(L"info", from_close

@@ -288,6 +288,25 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task AskAsync(HostQuestion q)
     {
+        // The host keeps the question open until it gets an answer: always send one.
+        string answer = "cancel";
+        bool dontAsk = false;
+        try
+        {
+            (answer, dontAsk) = await AskCoreAsync(q);
+        }
+        catch (Exception ex)
+        {
+            UiSettings.Log("Question " + q.Id + ": " + ex.Message);
+        }
+        finally
+        {
+            HostBridge.Send("answer", ("id", q.Id), ("seq", q.Seq), ("choice", answer), ("dontAsk", dontAsk));
+        }
+    }
+
+    private async Task<(string Choice, bool DontAsk)> AskCoreAsync(HostQuestion q)
+    {
         ShowPage(CurrentPageTag(), navigate: false);
 
         var body = new StackPanel { Spacing = 12 };
@@ -330,10 +349,15 @@ public sealed partial class MainWindow : Window
 
         _question = dialog;
         _questionSeq = q.Seq;
-        var result = await Dialogs.ShowAsync(dialog);
-        if (_question == dialog) _question = null;
-        HostBridge.Send("answer", ("id", q.Id), ("seq", q.Seq), ("choice", choice(result)),
-            ("dontAsk", always?.IsChecked == true));
+        try
+        {
+            var result = await Dialogs.ShowAsync(dialog);
+            return (choice(result), always?.IsChecked == true);
+        }
+        finally
+        {
+            if (_question == dialog) _question = null;
+        }
 
         static TextBlock Text(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
     }

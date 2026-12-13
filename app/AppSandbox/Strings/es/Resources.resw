@@ -432,4 +432,6 @@ Una VM puede estar esperando a que se cierre una app dentro de ella, o no tiene 
   <data name="ExitTimeout_DontExit" xml:space="preserve"><value>No salir</value></data>
   <data name="ServiceRunning_Title" xml:space="preserve"><value>App Sandbox ya está en marcha</value></data>
   <data name="ServiceRunning_Message" xml:space="preserve"><value>App Sandbox está en marcha como servicio sin ventana. Detenlo antes de abrir la ventana de la app.</value></data>
+  <data name="Picker_FailedTitle" xml:space="preserve"><value>No se pudo abrir el selector</value></data>
+  <data name="Picker_FailedMessage" xml:space="preserve"><value>Windows no pudo mostrar el selector de archivos: {0}</value></data>
 </root>
