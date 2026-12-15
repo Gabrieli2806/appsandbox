@@ -13,6 +13,12 @@
  *     reach a command line.
  *   - After installing usbipd-win its firewall rule (TCP 3240 from every
  *     local subnet) is narrowed to App Sandbox's NAT networks.
+ *
+ * The usbipd service (TCP 3240) only needs to run while a device is shared:
+ * bind, unbind and state work without it. An install made by App Sandbox
+ * sets it to start on demand and stops it; it is started before a bind and
+ * stopped again once nothing is shared. A service set to start automatically
+ * (the installer's default, or the user's choice) is never stopped.
  */
 
 #include <winsock2.h>
@@ -37,6 +43,7 @@
 #pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "cfgmgr32.lib")
+#pragma comment(lib, "advapi32.lib")
 
 /* ---- What gets installed ---- */
 
@@ -324,6 +331,155 @@ static void vid_pid_of(const char *instance, wchar_t *out, size_t chars)
 
 static void release_idle(const VmUsbList *list, const char running_ips[][32], int ip_count);
 
+/* ---- The usbipd service: running only while something is shared ---- */
+
+#define USBIPD_SERVICE L"usbipd"
+
+static SRWLOCK g_service_lock = SRWLOCK_INIT;
+
+static DWORD service_wait(SC_HANDLE svc, DWORD pending, DWORD timeout_ms)
+{
+    SERVICE_STATUS_PROCESS st;
+    DWORD got, t0 = GetTickCount();
+    for (;;) {
+        if (!QueryServiceStatusEx(svc, SC_STATUS_PROCESS_INFO, (LPBYTE)&st, sizeof(st), &got)) return 0;
+        if (st.dwCurrentState != pending || GetTickCount() - t0 > timeout_ms) return st.dwCurrentState;
+        Sleep(200);
+    }
+}
+
+/* Before a bind: start the service if it is stopped. */
+static BOOL service_ensure_running(wchar_t *msg, size_t msg_chars)
+{
+    SC_HANDLE scm, svc;
+    SERVICE_STATUS_PROCESS st;
+    DWORD got, state, err = 0;
+    BOOL ok = FALSE;
+
+    AcquireSRWLockExclusive(&g_service_lock);
+    scm = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    svc = scm ? OpenServiceW(scm, USBIPD_SERVICE, SERVICE_QUERY_STATUS | SERVICE_START) : NULL;
+    if (!svc) {
+        err = GetLastError();
+        set_msg(msg, msg_chars, L"The usbipd service of " VM_USB_HOST_PRODUCT L" was not found (error %lu). "
+                L"Choose \"Set up USB passthrough\" again.", err);
+        goto out;
+    }
+    if (!QueryServiceStatusEx(svc, SC_STATUS_PROCESS_INFO, (LPBYTE)&st, sizeof(st), &got)) goto fail;
+    state = st.dwCurrentState;
+    if (state == SERVICE_STOP_PENDING) state = service_wait(svc, SERVICE_STOP_PENDING, 15000);
+    if (state == SERVICE_STOPPED) {
+        if (!StartServiceW(svc, 0, NULL) && GetLastError() != ERROR_SERVICE_ALREADY_RUNNING) goto fail;
+        state = SERVICE_START_PENDING;
+        ui_log(L"USB: starting the usbipd service.");
+    }
+    if (state == SERVICE_START_PENDING) state = service_wait(svc, SERVICE_START_PENDING, 20000);
+    ok = state == SERVICE_RUNNING;
+    if (!ok) {
+        set_msg(msg, msg_chars, L"The usbipd service of " VM_USB_HOST_PRODUCT L" did not start (state %lu).", state);
+        goto out;
+    }
+    goto out;
+fail:
+    err = GetLastError();
+    if (err == ERROR_SERVICE_DISABLED)
+        set_msg(msg, msg_chars, L"The usbipd service is disabled on this PC. Set it to Manual in Services "
+                L"(services.msc) to share USB devices.");
+    else
+        set_msg(msg, msg_chars, L"The usbipd service could not be started (error %lu).", err);
+out:
+    if (svc) CloseServiceHandle(svc);
+    if (scm) CloseServiceHandle(scm);
+    ReleaseSRWLockExclusive(&g_service_lock);
+    return ok;
+}
+
+/* Is any device of this PC connected to a client right now (a VM, or
+   another program such as WSL)? Unknown counts as yes. */
+static BOOL any_device_attached(void)
+{
+    char *json;
+    DWORD code = 1;
+    BOOL any = TRUE;
+    const size_t cap = 256 * 1024;
+    json = (char *)HeapAlloc(GetProcessHeap(), 0, cap);
+    if (!json) return TRUE;
+    if (run_usbipd(L"state", 5000, json, cap, &code) && code == 0) {
+        const char *p = strstr(json, "\"Devices\"");
+        char client[80];
+        any = FALSE;
+        p = p ? strchr(p, '[') : NULL;
+        while (p && !any) {
+            const char *end;
+            p = strchr(p, '{');
+            if (!p) break;
+            end = json_object_end(p);
+            any = json_string(p, end, "ClientIPAddress", client, sizeof(client)) && client[0];
+            p = end;
+        }
+    }
+    HeapFree(GetProcessHeap(), 0, json);
+    return any;
+}
+
+/* Once nothing is shared: stop the service, but only when it is set to start
+   on demand and no client of any program holds a device. */
+static void service_stop_if_idle(void)
+{
+    SC_HANDLE scm, svc;
+    QUERY_SERVICE_CONFIGW *cfg = NULL;
+    SERVICE_STATUS_PROCESS st;
+    SERVICE_STATUS ss;
+    DWORD need = 0, got;
+    BOOL any;
+
+    AcquireSRWLockShared(&g_bound_lock);
+    any = g_bound_count > 0;
+    ReleaseSRWLockShared(&g_bound_lock);
+    if (any || !vm_usb_host_ready()) return;
+
+    AcquireSRWLockExclusive(&g_service_lock);
+    scm = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    svc = scm ? OpenServiceW(scm, USBIPD_SERVICE, SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS | SERVICE_STOP) : NULL;
+    if (!svc) goto out;
+    QueryServiceConfigW(svc, NULL, 0, &need);
+    cfg = need ? (QUERY_SERVICE_CONFIGW *)HeapAlloc(GetProcessHeap(), 0, need) : NULL;
+    if (!cfg || !QueryServiceConfigW(svc, cfg, need, &need)) goto out;
+    if (cfg->dwStartType != SERVICE_DEMAND_START) goto out;      /* automatic: the user wants it running */
+    if (!QueryServiceStatusEx(svc, SC_STATUS_PROCESS_INFO, (LPBYTE)&st, sizeof(st), &got) ||
+        st.dwCurrentState != SERVICE_RUNNING) goto out;
+    if (any_device_attached()) goto out;
+    AcquireSRWLockShared(&g_bound_lock);
+    any = g_bound_count > 0;                                     /* a bind may have started meanwhile */
+    ReleaseSRWLockShared(&g_bound_lock);
+    if (any) goto out;
+    if (ControlService(svc, SERVICE_CONTROL_STOP, &ss))
+        ui_log(L"USB: nothing is shared any more; the usbipd service is stopped.");
+    else
+        ui_log(L"USB: the usbipd service could not be stopped (error %lu).", GetLastError());
+out:
+    if (cfg) HeapFree(GetProcessHeap(), 0, cfg);
+    if (svc) CloseServiceHandle(svc);
+    if (scm) CloseServiceHandle(scm);
+    ReleaseSRWLockExclusive(&g_service_lock);
+}
+
+/* After installing usbipd-win: start on demand, and not running now. */
+static void service_set_on_demand(void)
+{
+    SC_HANDLE scm = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    SC_HANDLE svc = scm ? OpenServiceW(scm, USBIPD_SERVICE, SERVICE_CHANGE_CONFIG) : NULL;
+    if (svc && ChangeServiceConfigW(svc, SERVICE_NO_CHANGE, SERVICE_DEMAND_START, SERVICE_NO_CHANGE,
+                                    NULL, NULL, NULL, NULL, NULL, NULL, NULL))
+        ui_log(L"USB setup: the usbipd service starts only while a device is shared.");
+    else
+        ui_log(L"USB setup: the usbipd service could not be set to start on demand (error %lu); it keeps running.",
+               GetLastError());
+    if (svc) CloseServiceHandle(svc);
+    if (scm) CloseServiceHandle(scm);
+    service_stop_if_idle();
+}
+
 BOOL vm_usb_list(VmUsbList *out)
 {
     char *json;
@@ -413,6 +569,7 @@ static void release_idle(const VmUsbList *list, const char running_ips[][32], in
         bound_remove(drop[i]);
         ui_log(L"USB: %s is no longer in a VM; it is back on this PC.", drop[i]);
     }
+    if (n) service_stop_if_idle();
 }
 
 void vm_usb_release_all(void)
@@ -428,6 +585,7 @@ void vm_usb_release_all(void)
     for (i = 0; i < n; i++) {
         if (usbipd_unbind(all[i])) bound_remove(all[i]);
     }
+    if (n) service_stop_if_idle();
 }
 
 /* ---- VMs stopping, and what a previous run left behind ---- */
@@ -760,12 +918,14 @@ BOOL vm_usb_attach(const AsbGuestTarget *vm, const char *guest_ip, const wchar_t
         set_msg(msg, msg_chars, L"The device is no longer plugged into this PC.");
         return FALSE;
     }
+    if (!service_ensure_running(msg, msg_chars)) return FALSE;
     /* Written down before the bind, so a bind that is never undone (the PC
        loses power) is still cleaned up by the next start. */
     bound_add(bus, dev.instance_id);
     swprintf_s(args, ARRAYSIZE(args), L"bind --busid %s", bus);
     if (!run_usbipd(args, 30000, NULL, 0, &code) || code != 0) {
         bound_remove(bus);
+        service_stop_if_idle();
         set_msg(msg, msg_chars, L"usbipd-win could not share the device (bind failed, code %lu).", code);
         return FALSE;
     }
@@ -777,7 +937,9 @@ BOOL vm_usb_attach(const AsbGuestTarget *vm, const char *guest_ip, const wchar_t
        not take it from that program. */
     usbipd_unbind(bus);
     bound_remove(bus);
-    return attach_forced(vm, gateway, bus, low_latency, msg, msg_chars);
+    if (attach_forced(vm, gateway, bus, low_latency, msg, msg_chars)) return TRUE;
+    service_stop_if_idle();
+    return FALSE;
 }
 
 BOOL vm_usb_detach(const wchar_t *bus_id, wchar_t *msg, size_t msg_chars)
@@ -795,6 +957,7 @@ BOOL vm_usb_detach(const wchar_t *bus_id, wchar_t *msg, size_t msg_chars)
     }
     bound_remove(bus);
     ui_log(L"USB: %s is back on this PC.", bus);
+    service_stop_if_idle();
     return TRUE;
 }
 
@@ -971,6 +1134,7 @@ static BOOL setup_host(wchar_t *msg, size_t msg_chars)
                      30000, NULL, 0, &code) || code != 0)
         ui_log(L"USB setup: the usbipd firewall rule could not be narrowed (code %lu); it allows every local subnet.", code);
     ui_log(L"USB setup: " VM_USB_HOST_PRODUCT L" installed.");
+    service_set_on_demand();
     return TRUE;
 }
 

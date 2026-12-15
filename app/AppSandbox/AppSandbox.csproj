@@ -55,7 +55,7 @@
   <ItemGroup>
     <!-- The Windows App SDK comes through G2806.Common (1.8.260921001). -->
     <PackageReference Include="G2806.Common" Version="0.9.7" />
-    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2957" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
     <Manifest Include="$(ApplicationManifest)" />
     <Content Include="Assets\*.png" />
     <Content Include="Assets\*.ico" CopyToOutputDirectory="PreserveNewest" />

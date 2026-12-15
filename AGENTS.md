@@ -268,6 +268,11 @@ and confirms:
 - This PC: **usbipd-win 5.3.0** (dorssel/usbipd-win, GPL-3.0): a service on
   TCP 3240 and the VBoxUSB capture driver. App Sandbox runs
   `%ProgramFiles%\usbipd-win\usbipd.exe` (`state`, `bind`, `unbind`).
+  The service only runs while something is shared: an install made by App
+  Sandbox sets it to start on demand; `vm_usb_attach` starts it before the
+  bind and `service_stop_if_idle` stops it once nothing is bound and no
+  client (a VM, WSL) holds a device. A service set to start automatically is
+  never stopped.
 - Guest: **USBip 0.9.8.1** (vadimgrn/usbip-win2): `usbip.exe` and a virtual
   USB host controller (UDE driver). Run through the command channel
   (section 4, channel 8). 0.9.7.8 must not be used (memory corruption,
@@ -589,11 +594,9 @@ the contract shared by the owner's apps (`..\CLAUDE.md`, section "MCP", and `..\
   rumble back channel (needs a host reader on ch3), PlayStation controllers
   (host HID/GameInput), stats overlay (FPS, encode/decode time, bit rate).
 - Secure shared folders (read-only or allow-listed).
-- USB passthrough only while it is used (owner's request): set the usbipd
-  service to start on demand, start it in `vm_usb_attach` and stop it when
-  no device is bound (`vm_usb_release_all` / `release_idle`); in the guest,
-  disable the USBip virtual host controller while nothing is attached. Both
-  programs stay installed; only what runs changes.
+- USB passthrough only while it is used, guest side: disable the USBip
+  virtual host controller while nothing is attached (the host's usbipd
+  service already runs only while a device is shared, section 6c).
 - MCP tools for USB passthrough (`list_usb_devices`, `attach_usb`,
   `detach_usb` over `vm_usb.c`), so an agent can plug a device into a test
   VM. With no token on the endpoint any local program could then take the
