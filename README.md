@@ -15,7 +15,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
-![The list of virtual machines](docs/images/virtual-machines.png)
+![The list of virtual machines](.github/images/virtual-machines.png)
 
 This is a fork of [jamesstringer90/appsandbox](https://github.com/jamesstringer90/appsandbox)
 by James Stringer, maintained by [Gabrieli2806](https://github.com/Gabrieli2806). It adds a
@@ -53,9 +53,9 @@ passthrough. It runs Windows guests; Ubuntu guests and the macOS host of the ori
 
 | Display and streaming | Snapshots and branches |
 |---|---|
-| ![Display settings of a VM](docs/images/display.png) | ![Snapshot tree of a VM](docs/images/snapshots.png) |
+| ![Display settings of a VM](.github/images/display.png) | ![Snapshot tree of a VM](.github/images/snapshots.png) |
 | **New VM** | **Extras: what each feature needs** |
-| ![The New VM dialog](docs/images/new-vm.png) | ![The Extras page](docs/images/extras.png) |
+| ![The New VM dialog](.github/images/new-vm.png) | ![The Extras page](.github/images/extras.png) |
 
 The screenshots show the real app with example data. It is in English and Spanish and follows
 the language and theme of Windows.

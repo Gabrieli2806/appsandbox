@@ -636,7 +636,7 @@ the contract shared by the owner's apps (`..\CLAUDE.md`, section "MCP", and `..\
   (`tools/ci/get-g2806-packages.ps1`). That release does not exist yet, so
   for now `ci.yml` does not build the app and the test build only runs by
   hand (owner's decision, 2026-12-13): package locally.
-- README images are in `docs/images`, made with `ShotRunner` (`ASB_UI_SHOT`, a
+- README images are in `.github/images`, made with `ShotRunner` (`ASB_UI_SHOT`, a
   Debug build) and example data, never with the owner's VMs.
 - When unsure whether a change reaches existing VMs, assume it does not and
   check rule 3.
