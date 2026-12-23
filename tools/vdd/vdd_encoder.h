@@ -19,7 +19,7 @@
 struct VddEncoder;
 
 /* One encoded access unit (Annex-B H.264). key = IDR picture. Called from the
-   encoder's event thread. */
+   encoder's own thread; never after VddEncoderDestroy returns. */
 typedef void (*VddEncOutputFn)(void* user, const BYTE* data, UINT len, BOOL key,
                                UINT width, UINT height);
 typedef void (*VddEncLogFn)(const char* fmt, ...);
@@ -37,8 +37,11 @@ HRESULT VddEncoderCreate(ID3D11Device* device, ID3D11DeviceContext* ctx,
 
 /* Encodes one desktop surface (B8G8R8A8, encoder size). The surface is copied
    on the GPU before this returns, so the caller may release it right away.
-   Returns S_FALSE when the frame was skipped because the encoder is busy. */
-HRESULT VddEncoderEncode(VddEncoder* enc, ID3D11Texture2D* surface, BOOL forceKey);
+   With NVENC the call does not wait for the encoder: its thread encodes the
+   newest copy, so a picture that arrives while it is busy replaces the one
+   that was waiting. send = FALSE only keeps the copy (the host is behind);
+   VddEncoderRepeat sends it later. Returns S_FALSE when nothing was queued. */
+HRESULT VddEncoderEncode(VddEncoder* enc, ID3D11Texture2D* surface, BOOL forceKey, BOOL send);
 
 /* Encodes the last frame again (keeps the stream alive while the desktop is
    idle; an unchanged picture costs only a few bytes). */

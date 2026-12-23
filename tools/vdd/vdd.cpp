@@ -771,7 +771,7 @@ static int VddSendFrame(VDD_SWAP_PROC* proc, const D3D11_MAPPED_SUBRESOURCE* map
    is never replaced (that would break the stream until the next key frame):
    the new one is appended to it, and the capture loop skips encoding while
    anything waits, so the backlog stays at about one frame. Called from the
-   encoder's event thread. */
+   encoder's own thread. */
 static void VddEncOut(void* user, const BYTE* data, UINT len, BOOL key, UINT width, UINT height)
 {
     VDD_SWAP_PROC* proc = (VDD_SWAP_PROC*)user;
@@ -1145,8 +1145,9 @@ static void VddSwapChainRunCore(VDD_SWAP_PROC* proc)
 
                     if (VddPerfEnsure(proc, sdesc.Width, sdesc.Height)) {
                         /* Performance mode: the frame stays on the GPU. While
-                           the sender still has a message waiting, skip this
-                           frame; the stream stays valid. */
+                           the sender still has a message waiting it is only
+                           copied; the idle repeat above sends it if no newer
+                           one comes. */
                         if (proc->pStagingTex) {    /* stale now; raw fallback recreates it */
                             proc->pStagingTex->Release();
                             proc->pStagingTex = nullptr;
@@ -1155,11 +1156,10 @@ static void VddSwapChainRunCore(VDD_SWAP_PROC* proc)
                         proc->frameHeight = sdesc.Height;
                         bHasFrame = FALSE;
                         bSentFullFrame = FALSE;     /* a raw fallback starts with a full frame */
-                        if (!VddFrameWaiting(proc)) {
-                            BOOL key = InterlockedExchange(&proc->perfKeyReq, 0) != 0;
-                            HRESULT ehr = VddEncoderEncode(proc->pEncoder, pTexture, key);
-                            if (ehr != S_OK && key) InterlockedExchange(&proc->perfKeyReq, 1);
-                        }
+                        BOOL send = !VddFrameWaiting(proc);
+                        BOOL key = send && InterlockedExchange(&proc->perfKeyReq, 0) != 0;
+                        HRESULT ehr = VddEncoderEncode(proc->pEncoder, pTexture, key, send);
+                        if (ehr != S_OK && key) InterlockedExchange(&proc->perfKeyReq, 1);
                     } else if (VddEnsureStaging(proc, sdesc.Width, sdesc.Height)) {
                         proc->pDeviceContext->CopyResource(proc->pStagingTex, pTexture);
 

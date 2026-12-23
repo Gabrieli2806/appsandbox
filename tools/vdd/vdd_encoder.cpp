@@ -16,6 +16,7 @@
 #include <windows.h>
 #include <initguid.h>   /* defines the MF / CODECAPI GUIDs in this file */
 #include <d3d11_4.h>
+#include <avrt.h>
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mftransform.h>
@@ -162,6 +163,16 @@ struct VddEncoder {
     void*                   nvEnc;
     NV_ENC_OUTPUT_PTR       nvBits;
     NV_ENC_REGISTERED_PTR   nvReg[VDD_ENC_RING];
+
+    /* NVENC thread: converts and encodes the newest picture in srcTex, so the
+       capture thread gives the desktop surface back without waiting for a
+       busy GPU. Copies and conversions go through the one immediate context,
+       which keeps them in order. */
+    HANDLE                  hWork;          /* auto-reset: work pending, or stop */
+    volatile LONG           work;
+    volatile LONG           wantKey;
+    UINT64                  copies;         /* pictures given by the capture thread */
+    double                  busyMs, worstMs; /* time spent on a picture */
 };
 
 static void EncLog(VddEncoder* e, const char* fmt, ...)
@@ -803,7 +814,8 @@ static HRESULT OpenNvenc(VddEncoder* e)
 }
 
 /* Encode the NV12 texture in ring slot `slot` and hand the result to out().
-   Synchronous: a few milliseconds even at 4K. */
+   Waits for the encoder: a few milliseconds even at 4K, longer while a game
+   keeps the GPU busy. */
 static HRESULT NvencEncode(VddEncoder* e, UINT slot, BOOL key)
 {
     NVENCSTATUS st;
@@ -836,9 +848,13 @@ static HRESULT NvencEncode(VddEncoder* e, UINT slot, BOOL key)
     st = e->nv.nvEncLockBitstream(e->nvEnc, &lb);
     if (st == NV_ENC_SUCCESS) {
         BOOL idr = lb.pictureType == NV_ENC_PIC_TYPE_IDR;
-        if (lb.bitstreamSizeInBytes)
+        /* Under outLock with the stop flag: once VddEncoderDestroy has set it,
+           the caller's data is not touched again. */
+        EnterCriticalSection(&e->outLock);
+        if (lb.bitstreamSizeInBytes && !e->stop)
             e->out(e->user, (const BYTE*)lb.bitstreamBufferPtr, lb.bitstreamSizeInBytes, idr,
                    e->width, e->height);
+        LeaveCriticalSection(&e->outLock);
         if (e->framesOut++ == 0)
             EncLog(e, "Encoder: first frame encoded (%u bytes, key=%d)", lb.bitstreamSizeInBytes, idr);
         e->nv.nvEncUnlockBitstream(e->nvEnc, e->nvBits);
@@ -847,6 +863,39 @@ static HRESULT NvencEncode(VddEncoder* e, UINT slot, BOOL key)
     }
     e->nv.nvEncUnmapInputResource(e->nvEnc, mi.mappedResource);
     return st == NV_ENC_SUCCESS ? S_OK : E_FAIL;
+}
+
+static HRESULT FeedFrame(VddEncoder* e, BOOL forceKey);
+
+static DWORD WINAPI NvencThread(LPVOID param)
+{
+    VddEncoder* e = (VddEncoder*)param;
+    DWORD task = 0;
+    HANDLE avrt = AvSetMmThreadCharacteristicsW(L"Distribution", &task);
+
+    while (!e->stop && !e->failed) {
+        WaitForSingleObject(e->hWork, INFINITE);
+        while (!e->stop && InterlockedExchange(&e->work, 0)) {
+            LARGE_INTEGER a, b;
+            QueryPerformanceCounter(&a);
+            HRESULT hr = FeedFrame(e, InterlockedExchange(&e->wantKey, 0) != 0);
+            QueryPerformanceCounter(&b);
+            double ms = (double)(b.QuadPart - a.QuadPart) * 1000.0 / (double)e->qpcFreq;
+            e->busyMs += ms;
+            if (ms > e->worstMs) e->worstMs = ms;
+            if (FAILED(hr)) { InterlockedExchange(&e->failed, 1); break; }
+        }
+    }
+    if (avrt) AvRevertMmThreadCharacteristics(avrt);
+    return 0;
+}
+
+/* Hand the picture in srcTex to the NVENC thread. */
+static void NvencWake(VddEncoder* e, BOOL forceKey)
+{
+    if (forceKey) InterlockedExchange(&e->wantKey, 1);
+    InterlockedExchange(&e->work, 1);
+    SetEvent(e->hWork);
 }
 
 /* ---- Public API ---- */
@@ -881,6 +930,8 @@ HRESULT VddEncoderCreate(ID3D11Device* device, ID3D11DeviceContext* ctx,
     e->kbps = kbps;
     e->device = device;
     e->ctx = ctx;
+    device->AddRef();
+    ctx->AddRef();
     InitializeCriticalSection(&e->outLock);
     e->hNeedInput = CreateEventW(NULL, FALSE, FALSE, NULL);
     {
@@ -905,6 +956,9 @@ HRESULT VddEncoderCreate(ID3D11Device* device, ID3D11DeviceContext* ctx,
 
     /* NVIDIA: the NVENC API directly. */
     if (SUCCEEDED(OpenNvenc(e))) {
+        e->hWork = CreateEventW(NULL, FALSE, FALSE, NULL);
+        if (e->hWork) e->hThread = CreateThread(NULL, 0, NvencThread, e, 0, NULL);
+        if (!e->hThread) { hr = HRESULT_FROM_WIN32(GetLastError()); goto fail; }
         EncLog(e, "Encoder: \"%s\" ready, %ux%u @ %u Hz, %u kbit/s",
                e->name, width, height, e->fps, e->kbps);
         e->pendingKey = TRUE;
@@ -1026,9 +1080,10 @@ static HRESULT FeedFrame(VddEncoder* e, BOOL forceKey)
     return S_OK;
 }
 
-HRESULT VddEncoderEncode(VddEncoder* e, ID3D11Texture2D* surface, BOOL forceKey)
+HRESULT VddEncoderEncode(VddEncoder* e, ID3D11Texture2D* surface, BOOL forceKey, BOOL send)
 {
     if (!e || !surface) return E_INVALIDARG;
+    if (e->failed) return E_FAIL;
     D3D11_TEXTURE2D_DESC d;
     surface->GetDesc(&d);
     if (d.Width != e->width || d.Height != e->height) return E_INVALIDARG;
@@ -1040,6 +1095,15 @@ HRESULT VddEncoderEncode(VddEncoder* e, ID3D11Texture2D* surface, BOOL forceKey)
     }
     e->ctx->CopyResource(e->srcTex, surface);
     e->haveFrame = TRUE;
+    e->copies++;
+    if (e->nvenc || !send) {
+        /* The surface goes back to Windows right after this call: the copy
+           has to be on its way to the GPU by then. */
+        e->ctx->Flush();
+        if (!send) return S_FALSE;
+        NvencWake(e, forceKey);
+        return S_OK;
+    }
     HRESULT hr = FeedFrame(e, forceKey);
     if (FAILED(hr)) InterlockedExchange(&e->failed, 1);
     return hr;
@@ -1048,6 +1112,11 @@ HRESULT VddEncoderEncode(VddEncoder* e, ID3D11Texture2D* surface, BOOL forceKey)
 HRESULT VddEncoderRepeat(VddEncoder* e, BOOL forceKey)
 {
     if (!e || !e->haveFrame) return S_FALSE;
+    if (e->failed) return E_FAIL;
+    if (e->nvenc) {
+        NvencWake(e, forceKey);
+        return S_OK;
+    }
     HRESULT hr = FeedFrame(e, forceKey);
     if (FAILED(hr)) InterlockedExchange(&e->failed, 1);
     return hr;
@@ -1062,7 +1131,23 @@ UINT VddEncoderCodec(VddEncoder* e) { return e ? e->vcodec : 0; }
 void VddEncoderDestroy(VddEncoder* e)
 {
     if (!e) return;
+    EnterCriticalSection(&e->outLock);
     InterlockedExchange(&e->stop, 1);
+    LeaveCriticalSection(&e->outLock);
+    if (e->hWork) {
+        SetEvent(e->hWork);
+        if (e->hThread) {
+            if (WaitForSingleObject(e->hThread, 3000) != 0 /* WAIT_OBJECT_0 */) {
+                /* Inside a driver call that does not return: everything it
+                   uses stays allocated, device references included. */
+                EncLog(e, "Encoder: the GPU does not answer; leaving this encoder behind");
+                return;
+            }
+            CloseHandle(e->hThread);
+            e->hThread = nullptr;
+        }
+        CloseHandle(e->hWork);
+    }
     CloseNvenc(e);
     if (e->mft) {
         IMFShutdown* sd = nullptr;
@@ -1098,7 +1183,11 @@ void VddEncoderDestroy(VddEncoder* e)
     free(e->seqHeader);
     free(e->scratch);
     if (e->log && (e->framesIn || e->framesOut))
-        e->log("Encoder: closed after %llu frames in, %llu out",
-               (unsigned long long)e->framesIn, (unsigned long long)e->framesOut);
+        e->log("Encoder: closed after %llu pictures, %llu frames in, %llu out; %.1f ms per frame, worst %.1f ms",
+               (unsigned long long)e->copies, (unsigned long long)e->framesIn,
+               (unsigned long long)e->framesOut,
+               e->framesIn ? e->busyMs / (double)e->framesIn : 0.0, e->worstMs);
+    SAFE_RELEASE(e->ctx);
+    SAFE_RELEASE(e->device);
     free(e);
 }
