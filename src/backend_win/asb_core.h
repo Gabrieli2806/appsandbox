@@ -199,6 +199,10 @@ ASB_API BOOL    asb_vm_is_building(AsbVm vm);
 ASB_API DWORD   asb_vm_ram_mb(AsbVm vm);
 ASB_API DWORD   asb_vm_hdd_gb(AsbVm vm);
 ASB_API DWORD   asb_vm_cpu_cores(AsbVm vm);
+/* This PC's physical cores, and how many threads each core of a VM has: a
+   VM's processors are threads, and Hyper-V pairs them into cores when the
+   PC's processor has two threads per core (8 processors = 4 cores). */
+ASB_API void    asb_host_cpu_topology(DWORD *physical_cores, DWORD *vm_threads_per_core);
 ASB_API int     asb_vm_gpu_mode(AsbVm vm);
 ASB_API int     asb_vm_network_mode(AsbVm vm);
 ASB_API BOOL    asb_vm_ssh_enabled(AsbVm vm);

@@ -3415,7 +3415,7 @@ static const Tool g_tools[] = {
       "\"admin_password\":{\"type\":\"string\",\"description\":\"Its password.\"},"
       "\"ram_mb\":{\"type\":\"integer\",\"description\":\"Memory in MB (even number, at least 512). Default 4096.\"},"
       "\"disk_gb\":{\"type\":\"integer\",\"description\":\"Disk size in GB. Default 64.\"},"
-      "\"cpu_cores\":{\"type\":\"integer\",\"description\":\"Virtual processors. Default 4.\"},"
+      "\"cpu_cores\":{\"type\":\"integer\",\"description\":\"Virtual processors, counted as threads: the guest sees cpu_cores / vmThreadsPerCore (get_host) cores. Default 4.\"},"
       "\"gpu\":{\"type\":\"boolean\",\"description\":\"Share this PC's GPU with the VM (GPU-PV). Default true.\"},"
       "\"network\":{\"type\":\"string\",\"enum\":[\"nat\",\"none\",\"external\",\"internal\"],\"description\":\"Default nat (internet access through this PC).\"},"
       "\"ssh\":{\"type\":\"boolean\",\"description\":\"Install OpenSSH Server in the guest and deploy App Sandbox's key. Default false; run_command needs no SSH.\"},"

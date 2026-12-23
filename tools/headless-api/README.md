@@ -142,7 +142,7 @@ to retain an identity across requests; plain strings remain names.
 | Method | Returns |
 |---|---|
 | `version()` | `{product, version, apiVersion, hostOs, capabilities}` |
-| `host()` | `{hostCores, hostRamMb, freeGb, vmCores, vmRamMb, vmHddGb}` (capacity + what running/declared VMs use) |
+| `host()` | `{hostCores (threads), hostPhysicalCores, vmThreadsPerCore, hostRamMb, freeGb, vmCores, vmRamMb, vmHddGb}` (capacity + what running/declared VMs use) |
 | `list()` | list of VM status objects |
 | `status(name)` | one VM's status (raises `KeyError` on 404) |
 | `ssh_info(name)` | `{host, port, user, sshState, enabled, keyDeployed}` (loopback-forwarded SSH; `sshState 4` = ready + key deployed) |
@@ -264,7 +264,7 @@ UI would rather than forwarding bad input to the core.
 | `templateName` | create from a ready template |
 | `ramMb` | ≥512, **2 MB-aligned** (even). The SDK rounds down to even for you. |
 | `hddGb` | ≥1; template instances cannot be smaller than their base |
-| `cpuCores` | ≥1 |
+| `cpuCores` | ≥1; counted as threads (a guest sees `cpuCores / vmThreadsPerCore` cores) |
 | `gpuMode` | `0` None · `1` Default (paravirtual) |
 | `networkMode` | `0` None · `1` NAT · `2` External · `3` Internal |
 | `netAdapter` | host adapter name (for External mode) |

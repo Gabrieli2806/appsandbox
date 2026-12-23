@@ -193,7 +193,7 @@ public sealed partial class VmPage : Page
     {
         Fill(HardwareRows,
         [
-            (Loc.Get("Label_Processors"), vm.CpuCores == 1 ? Loc.Get("Unit_OneCore") : Loc.GetFormat("Unit_Cores", vm.CpuCores)),
+            (Loc.Get("Label_Processors"), AppState.Current.Host.VmCpuLabel(vm.CpuCores)),
             (Loc.Get("Label_Memory"), $"{VmInfo.RamLabel(vm.RamMb)} ({vm.RamMb} MB)"),
             (Loc.Get("Label_Disk"), vm.HddGb + " GB"),
             (Loc.Get("Label_Gpu"), vm.GpuLabel),

@@ -63,7 +63,7 @@ public sealed partial class SettingsPage : Page
         ComputerRows.Children.Clear();
         foreach (var (label, value) in new[]
                  {
-                     (Loc.Get("Label_Processors"), host.HostCores > 0 ? Loc.GetFormat("Unit_Cores", host.HostCores) : "–"),
+                     (Loc.Get("Label_Processors"), host.CpuLabel),
                      (Loc.Get("Label_Memory"), host.HostRamMb > 0 ? VmInfo.RamLabel(host.HostRamMb) : "–"),
                      (Loc.Get("Label_Gpus"), host.Gpus.Count > 0 ? string.Join("\n", host.Gpus.Select(gpu => gpu.Name)) : "–"),
                      (Loc.Get("Label_FreeSpaceDefault"), host.FreeGb >= 0 ? host.FreeGb + " GB" : "–"),

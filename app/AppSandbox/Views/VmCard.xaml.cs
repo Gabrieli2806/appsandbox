@@ -36,7 +36,7 @@ public sealed partial class VmCard : UserControl
         Chips.Children.Clear();
         foreach (string fact in new[]
                  {
-                     vm.CpuCores + " vCPU",
+                     AppState.Current.Host.VmCpuLabel(vm.CpuCores),
                      VmInfo.RamLabel(vm.RamMb),
                      Loc.GetFormat("Chip_Disk", vm.HddGb),
                      vm.NetworkMode == 0 ? VmInfo.NetworkName(0) : Loc.GetFormat("Chip_Network", VmInfo.NetworkName(vm.NetworkMode)),

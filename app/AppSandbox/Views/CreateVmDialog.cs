@@ -125,7 +125,7 @@ internal sealed partial class CreateVmDialog
             Forms.Row(Loc.Get("Create_DiskFolderLabel"), folderLine, _diskInfo,
                 Forms.Caption(Loc.Get("Create_DiskFolderHelp"))),
             Forms.Row(Loc.Get("Label_Memory"), Forms.Line(_ram, new TextBlock { Text = "GB" }), Forms.Caption(Loc.GetFormat("Create_RamHost", host.HostRamMb / 1024, host.VmRamMb / 1024))),
-            Forms.Row(Loc.Get("Label_Processors"), _cores, Forms.Caption(Loc.GetFormat("Create_CoresHost", host.HostCores, host.VmCores))),
+            Forms.Row(Loc.Get("Label_CpuThreads"), _cores, Forms.CpuCaption(_cores, host)),
             _gpuRow,
             Forms.Row(Loc.Get("Label_Network"), _networkHost),
             _manualNote);

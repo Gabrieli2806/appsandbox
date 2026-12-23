@@ -3449,6 +3449,33 @@ ASB_API DWORD asb_vm_hdd_gb(AsbVm vm)
     return inst ? inst->hdd_gb : 0;
 }
 
+ASB_API void asb_host_cpu_topology(DWORD *physical_cores, DWORD *vm_threads_per_core)
+{
+    DWORD size = 0, off, cores = 0, per_core = 1;
+    BYTE *buf = NULL;
+    SYSTEM_INFO si;
+
+    GetLogicalProcessorInformationEx(RelationProcessorCore, NULL, &size);
+    if (size) buf = (BYTE *)HeapAlloc(GetProcessHeap(), 0, size);
+    if (buf && GetLogicalProcessorInformationEx(RelationProcessorCore,
+                   (PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)buf, &size)) {
+        for (off = 0; off < size; ) {
+            PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX e =
+                (PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)(buf + off);
+            cores++;
+            if (e->Processor.Flags & LTP_PC_SMT) per_core = 2;
+            off += e->Size;
+        }
+    }
+    if (buf) HeapFree(GetProcessHeap(), 0, buf);
+    if (!cores) {
+        GetSystemInfo(&si);
+        cores = si.dwNumberOfProcessors;
+    }
+    *physical_cores = cores;
+    *vm_threads_per_core = per_core;
+}
+
 ASB_API DWORD asb_vm_cpu_cores(AsbVm vm)
 {
     VmInstance *inst = vm_inst(vm);

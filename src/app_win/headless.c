@@ -275,6 +275,8 @@ static int build_host_info(char *buf, int cap)
     const GpuList *gpus = asb_gpu_list();
     wchar_t pd[MAX_PATH];
     int i, count, pos, vmCores = 0, vmRamMb = 0, vmHddGb = 0;
+    DWORD physical, per_core;
+    asb_host_cpu_topology(&physical, &per_core);
     GetSystemInfo(&si);
     ms.dwLength = sizeof(ms); GlobalMemoryStatusEx(&ms);
     if (!GetEnvironmentVariableW(L"ProgramData", pd, MAX_PATH)) wcscpy_s(pd, MAX_PATH, L"C:\\");
@@ -287,9 +289,9 @@ static int build_host_info(char *buf, int cap)
         vmHddGb += (int)v->hdd_gb;
     }
     pos = sprintf_s(buf, cap,
-        "{\"hostCores\":%lu,\"hostRamMb\":%llu,\"freeGb\":%llu,"
+        "{\"hostCores\":%lu,\"hostPhysicalCores\":%lu,\"vmThreadsPerCore\":%lu,\"hostRamMb\":%llu,\"freeGb\":%llu,"
         "\"vmCores\":%d,\"vmRamMb\":%d,\"vmHddGb\":%d,\"defaultDiskDirectory\":",
-        (unsigned long)si.dwNumberOfProcessors,
+        (unsigned long)si.dwNumberOfProcessors, (unsigned long)physical, (unsigned long)per_core,
         (unsigned long long)(ms.ullTotalPhys / (1024ULL * 1024)),
         (unsigned long long)(freeB.QuadPart / (1024ULL * 1024 * 1024)),
         vmCores, vmRamMb, vmHddGb);

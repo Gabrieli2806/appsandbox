@@ -23,7 +23,7 @@ internal static class EditVmDialog
         var host = state.Host;
         var panel = Forms.Stack(14,
             Forms.Row(Loc.Get("Label_Memory"), Forms.Line(ram, new TextBlock { Text = "MB" }), Forms.Caption(Loc.GetFormat("Edit_RamHost", host.HostRamMb, host.VmRamMb))),
-            Forms.Row(Loc.Get("Label_Processors"), cores, Forms.Caption(Loc.GetFormat("Edit_CoresHost", host.HostCores, host.VmCores))),
+            Forms.Row(Loc.Get("Label_CpuThreads"), cores, Forms.CpuCaption(cores, host)),
             Forms.Row(Loc.Get("Label_Gpu"), gpu),
             Forms.Row(Loc.Get("Label_Network"), network),
             warning);

@@ -561,6 +561,12 @@ static void build_host_info_json(JsonBuilder *jb)
     free_gb = query_disk_free_gb(base_dir);
 
     jb_int(jb, L"hostCores", (int)host_cores);
+    {
+        DWORD physical, per_core;
+        asb_host_cpu_topology(&physical, &per_core);
+        jb_int(jb, L"hostPhysicalCores", (int)physical);
+        jb_int(jb, L"vmThreadsPerCore", (int)per_core);
+    }
     jb_int(jb, L"hostRamMb", (int)host_ram_mb);
     jb_int(jb, L"vmCores", (int)vm_cores);
     jb_int(jb, L"vmRamMb", (int)vm_ram_mb);

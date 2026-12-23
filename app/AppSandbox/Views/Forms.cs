@@ -67,6 +67,17 @@ internal static class Forms
         HorizontalAlignment = HorizontalAlignment.Left,
     };
 
+    /// <summary>What the VM gets for the number typed in the box, next to what this PC has.</summary>
+    public static TextBlock CpuCaption(NumberBox threads, HostInfo host)
+    {
+        var caption = Caption("");
+        void Show() => caption.Text = Loc.GetFormat("Cpu_Caption",
+            Whole(threads) is >= 1 and int n ? host.VmCpuLabel(n) : "–", host.CpuLabel, host.VmCores);
+        threads.ValueChanged += (_, _) => Show();
+        Show();
+        return caption;
+    }
+
     /// <summary>A whole number from a NumberBox, or null when it holds nothing usable.</summary>
     public static int? Whole(NumberBox box)
         => double.IsNaN(box.Value) || box.Value != Math.Floor(box.Value) || box.Value > int.MaxValue || box.Value < int.MinValue ? null : (int)box.Value;
