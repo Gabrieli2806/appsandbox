@@ -1,209 +1,183 @@
-<img width="1028" height="446" alt="App Sandbox" src="https://github.com/user-attachments/assets/f66dcaff-201e-4cf5-8e23-bc480338f353" />
+<p align="center">
+  <img src="app/AppSandbox/Assets/Square150x150Logo.scale-200.png" width="112" alt="App Sandbox logo">
+</p>
 
+<h1 align="center">App Sandbox</h1>
 
-# App Sandbox
+<p align="center">
+  Full Windows 11 virtual machines with GPU acceleration, on Windows 11 Home or Pro, without Hyper-V Manager.<br>
+  For gaming and testing, for driver development, and as a sandbox for AI agents.
+</p>
 
-App Sandbox is a virtual machine app for Windows that's focused on performance and ease of use.
+<p align="center">
+  <a href="https://github.com/Gabrieli2806/appsandbox/actions/workflows/ci.yml"><img src="https://github.com/Gabrieli2806/appsandbox/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/Gabrieli2806/appsandbox/actions/workflows/codeql.yml"><img src="https://github.com/Gabrieli2806/appsandbox/actions/workflows/codeql.yml/badge.svg?branch=main" alt="CodeQL"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
 
-Features:
-- Works on Windows 11 Home or Pro, without Hyper-V
-- Windows 11 VM support
-- Zero touch install
-- Copy and Paste
-- 2 Channel Audio
-- GPU Acceleration via Paravirtualization (GPU-PV) with support for DirectX 12, OpenGL, Vulkan, CUDA, OpenCL
-- GPU Hardware Video Decoder/Encoder support
-- SSH via Hyper-V socket proxy (no network required)
-- Snapshots
-- Display up to 4K at 60/120/144 Hz, fixed sizes or **adaptive** (follows the window, with a blurred backdrop while it catches up)
-- **Performance mode** (default): the VM's GPU encodes the screen as H.264 or HEVC (NVENC on NVIDIA, Media Foundation otherwise) and the viewer decodes it on your GPU, like Moonlight — smooth at high resolutions and frame rates. **Quality mode** sends exact, uncompressed pixels. Codec and bit rate are per VM.
-- **Game controllers**: Xbox (XInput) controllers on the host appear in the guest as Xbox 360 controllers (needs ViGEmBus in the guest)
-- Floating toolbar, FPS/resolution in the title bar (both optional), borderless fullscreen
-- Direct3D 11 or Direct3D 12 renderer for the VM window (Settings → VM windows)
-- Custom icon per VM; **manual install** of any OS from its ISO ("Other")
-- **AI agents (MCP)**: turn it on in Settings and an agent such as Claude Code or Codex can create and run VMs, run commands in them as SYSTEM, copy files in and out, take screenshots, read crash (bugcheck) information and go back to a snapshot — for example to test a driver it just built. Off by default, only reachable from this PC, with a read-only mode. See [tools/headless-api/README.md](tools/headless-api/README.md#mcp-server-for-ai-agents).
-- Settings → **Folders and logs** (open the VM, data, log and app folders; copy diagnostic info) and **About**
-- Stability: the guest agent works around the Windows GPU-PV crash (bugcheck 0x3B with Edge/Discord/Steam) and reports guest crashes to the host log; the viewer recovers from GPU driver resets (see Troubleshooting)
-- Desktop and Start-menu shortcuts that start a VM straight into its window
-- Import/export of VMs; one-click (or automatic) update of the guest components
-- Host to client hot-key support
-- Provision and boot with / without internet
-- Supports running Claude Cowork and Docker inside the VM thanks to Nested Virtualization Support
-- Headless mode: a scriptable local HTTP/JSON API + dependency-free Python SDK (`asb.py`) for creating and driving GPU-accelerated VMs programmatically
+![The list of virtual machines](docs/images/virtual-machines.png)
 
-Requirements:
-Windows 11 with an x64 Processor
+This is a fork of [jamesstringer90/appsandbox](https://github.com/jamesstringer90/appsandbox)
+by James Stringer, maintained by [Gabrieli2806](https://github.com/Gabrieli2806). It adds a
+native WinUI 3 app, game-oriented video streaming, an MCP server for AI agents and USB
+passthrough. It runs Windows guests; Ubuntu guests and the macOS host of the original were removed.
 
-## About App Sandbox
+> **Status:** 1.0.0, in testing. There is no public release of this version yet: the
+> pre-releases on the Releases page are older test builds. See [Install](#install).
 
-App Sandbox creates and runs full desktop Windows 11 virtual machines (and lets you
-install any other OS by hand from its ISO). It is free and open-source (MIT),
-distributed as prebuilt binaries on its
-[Releases](https://github.com/jamesstringer90/appsandbox/releases) page. It is driven two
-ways: from a graphical UI, or programmatically through the local API with a
-dependency-free Python SDK (`asb.py`). Either way you point it at a Windows installer
-ISO, and App Sandbox provisions the disk, runs an unattended install, and boots the
-guest. It runs on a Windows 11 (x64) PC, including laptops.
+## What it does
 
-**Runs on Windows 11 Home, without Hyper-V.** App Sandbox does not use Hyper-V
-or Hyper-V Manager; it creates and runs VMs through the Windows Host Compute System (HCS)
-and Host Compute Network (HCN) APIs, which require only the *Virtual Machine Platform*
-feature. Hyper-V is limited to Windows 11 Pro and Enterprise, while Virtual Machine
-Platform is available on Windows 11 Home, so a Windows 11 Pro license is not required.
-Virtual Machine Platform is the same Windows feature WSL2 uses.
+**Virtual machines**
+- Installs Windows 11 from its ISO with no questions asked: you choose a name, a user and a password.
+- Snapshots with branches, templates, import and export.
+- Any other x64 system that boots with UEFI can be installed by hand ("Other"), your own OS included.
+- Start a VM with or without its window, or from a desktop shortcut.
 
-**What you can use it for:**
-- A full Windows **desktop** VM — a complete graphical OS with GPU acceleration
-  (DirectX, OpenGL, Vulkan, CUDA) — for building and testing your own software on a clean install.
-- Running a program in a VM, kept separate from your main OS and files.
-- Developing and testing Windows drivers: a built-in **Test Mode** enables test-signing
-  inside the guest, so the host's Secure Boot and boot configuration are left unchanged.
-- Running a computer-use AI agent (such as Claude's computer use model) in its own VM. App
-  Sandbox provides the desktop and the VM; the agent's own model loop runs inside the guest.
-  Several agents can run at once, each in its own VM, on a single laptop or desktop.
-- Creating GPU-accelerated (**GPU-PV**) VMs, from the GUI or the headless API.
-- Scripting the VM lifecycle from code — create, snapshot, branch, SSH into, and delete
-  GPU-accelerated VMs — with the Python SDK.
+**Graphics and games**
+- Shares your PC's GPU with the VM (GPU-PV): DirectX 12, OpenGL, Vulkan, CUDA and OpenCL.
+- **Performance mode**: the VM's GPU encodes the screen as HEVC or H.264 and your GPU decodes it.
+  **Quality mode** sends exact, uncompressed pixels.
+- Up to 4K at 60, 120 or 144 Hz, with a fixed resolution or one that follows the window.
+- Xbox controllers of your PC work in the VM (needs [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) in it).
+- Sound, clipboard, borderless fullscreen, floating toolbar and an optional FPS counter.
 
-**Headless API.** The GUI automatically exposes the local HTTP/JSON API on `127.0.0.1`.
-`AppSandbox.exe --headless` (the installed app's execution alias, from an elevated prompt)
-runs the same core without the management UI or automatic viewers. `-headless` is
-also supported; only one core process can run at a time. The stdlib-only Python SDK
-(`asb.py`) wraps it: create GPU-accelerated VMs (GPU-PV is a `gpuMode` create option), SSH
-in over an auto-deployed key, snapshot and branch them,
-open the live display, and run several at once — how many run concurrently is bounded by host
-CPU, RAM, and GPU memory, not by a fixed limit. The daemon is single-host — it drives VMs on
-the machine it runs on and does not provision cloud VMs; for CI, run it on a self-hosted
-runner. Templates avoid a fresh OS installation. A VM persists
-until deleted. A snapshot is a disk-state checkpoint taken with the VM stopped, and a branch
-forks a writable disk from it to run divergent actions. The full API reference and runnable
-examples are in [`tools/headless-api/`](tools/headless-api/).
+**Development and testing**
+- **AI agents (MCP)**: Claude Code, Codex and others can create VMs, run commands, install
+  drivers, take screenshots and go back to a snapshot.
+- **Test mode** loads test-signed drivers in the VM without touching your PC's boot settings.
+- Local HTTP/JSON API and a Python SDK with no dependencies.
+- SSH that needs no network, and nested virtualization for WSL 2 or Docker inside the VM.
+- USB devices of your PC in a VM, through USB/IP (optional; the app guides the setup).
 
-**How it works:** this repo also aims to be a working example of creating full desktop VMs
-programmatically with the Windows HCS/HCN APIs. App Sandbox submits a hand-built HCS machine document to `computecore.dll` /
-`computenetwork.dll` — the HCS/HCN layer that also underlies WSL2 and Windows Sandbox —
-rather than going through Hyper-V Manager. GPU acceleration uses GPU paravirtualization
-(GPU-PV) to share the host's installed GPU with the guest — the same WSL2 path, not a
-dedicated passthrough (no VFIO/IOMMU, no second GPU). Windows guests get DirectX 12, OpenGL,
-Vulkan, CUDA, and OpenCL. A custom
-**IddCx** indirect display driver and a virtual audio device carry the screen and sound, and
-guest↔host clipboard, audio, input, and SSH run over **Hyper-V sockets**. Guest disks are
-built by an in-repo tool (`iso-patch.exe`: Windows ISO → VHDX). Everything that touches VMs
-is native C (`appsandbox_host.dll`, `appsandbox_core.dll`); the UI is a WinUI 3 app
-(`AppSandbox.exe`, C#) that loads them.
+## Screenshots
 
-# Tips:
-Windows VMs: you choose the username and password when you create the VM (the username defaults to `user`; there is no default password).
+| Display and streaming | Snapshots and branches |
+|---|---|
+| ![Display settings of a VM](docs/images/display.png) | ![Snapshot tree of a VM](docs/images/snapshots.png) |
+| **New VM** | **Extras: what each feature needs** |
+| ![The New VM dialog](docs/images/new-vm.png) | ![The Extras page](docs/images/extras.png) |
 
-[Windows] Display options: the VM's **Display** tab, or right-click the VM window's title bar → Display (resolution, refresh rate, Quality/Performance mode, codec). In Performance mode the title shows `GPU H.264` or `GPU HEVC`; HEVC needs "HEVC Video Extensions" from the Microsoft Store on the host.
+The screenshots show the real app with example data. It is in English and Spanish and follows
+the language and theme of Windows.
 
-[Windows] Game controllers: install [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) once inside the Windows VM; controllers are sent while the VM window has focus.
+## Requirements
 
-[Windows] Logs: the Activity page / `%ProgramData%\AppSandbox\appsandbox.log` on the host (Settings → Folders and logs opens it); inside a Windows guest `C:\Windows\AppSandbox\agent.log` and `C:\ProgramData\AppSandboxVDD.log` (display driver, encoder).
+- Windows 11, Home or Pro, on an x64 processor with virtualization turned on.
+- The *Virtual Machine Platform* feature of Windows, the one WSL 2 uses. The app offers to turn it on.
+- Administrator rights: Windows asks at every start.
+- For a Windows VM, its installer ISO, [free from Microsoft](https://www.microsoft.com/software-download/windows11).
+- For GPU acceleration, a GPU whose driver supports GPU-PV.
 
-[Windows] Enable hotkeys or mute the VM audio: connect to the VM and right-click the connection title bar  
+## Install
 
-[Windows] Need a high performance remote desktop to remotely access your VM? [Phaze](https://phaze.app) works well  
+App Sandbox is an MSIX package. With the output of a build
+(`AppSandbox-<version>-x64.msix`, its certificate and `Install-AppSandbox.ps1`) in one folder:
 
-[Windows] You can check if the GPU-PV driver setup is working by running gpu-test.exe inside your App Sandbox Windows VM, gpu-test.exe will show a box with 6 rotating cubes, each using a different rendering engine (D3D9, D3D10, D3D11, D3D12, OpenGL and Vulkan).  If one or more fail, they will not correctly show a rotating cube for that rendering API.  [gpu-test.zip](https://github.com/jamesstringer90/appsandbox/releases/download/v0.1.2/gpu-test.zip). Note: The rendering API succeeding means that the GPU-PV worked, but sometimes games or apps are coded in such a way that they will not detect the GPU-PV system correctly and still show an error.
+1. Shut down your VMs and quit App Sandbox from its icon in the notification area.
+2. In PowerShell as administrator, in that folder:
 
-## Troubleshooting
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\Install-AppSandbox.ps1
+   ```
 
-**The Windows VM crashes and restarts when Edge, Discord, Steam or some games start (GPU-PV).**
-This is a bug in Windows itself (cumulative updates from September/October 2026, builds 26100/26200/26300 with UBR 9550 or later). An app that looks for a hardware video encoder (Chromium/Edge/Discord/Steam, Game DVR, Task Manager, dxdiag) makes the guest's `dxgkrnl` crash with bugcheck **0x3B** (SYSTEM_SERVICE_EXCEPTION).
-- Fix: install **KB5127936** or the **November 10 2026** (or later) cumulative update **inside the VM** (and on the host). Windows 11 24H2 (26100) Home/Pro no longer gets the fix: upgrade the VM to 25H2.
-- Until then the App Sandbox guest agent applies Microsoft's feature-flag workaround on affected builds automatically; it takes effect after the VM's **next restart**, and the Activity log says when it was applied. It removes itself once the VM has the fixed update. To turn it off: `HKLM\SOFTWARE\AppSandbox\Agent` → `GpuStabilityTweaks` (DWORD) = `0` in the VM.
-- How to confirm: host Event Viewer → Hyper-V-Worker-Admin, event **18590** with error code `0x3B`; in the VM, System log event **1001** (BugCheck) with `0x0000003b (0x00000000c0000005, …)`. After a crash the agent also writes the bugcheck code to the Activity log.
-- NVIDIA hosts with driver **621.01** and an RTX 50 card: update to **621.14** or later (621.01 can freeze video playback and reset the GPU).
+The script trusts the test certificate next to it and installs or updates the app. Your VMs and
+settings in `%ProgramData%\AppSandbox` are kept. The drivers inside the VMs are test-signed; none
+of them is installed on your PC.
 
-**The VM display freezes or the GPU resets under heavy load.** The display driver now runs the video encoder at HIGH GPU priority (Sunshine's recommendation for NVIDIA). `HKLM\SOFTWARE\AppSandbox\VDD` → `RealtimeGpuPriority` = `1` in the VM restores the old REALTIME priority.
+## First VM
 
-## Building from source
+1. **New VM**, choose the Windows ISO, and set a user and a password.
+2. Choose the CPU, memory and GPU. CPU is counted in threads, and the app shows the cores the VM
+   will see: on a processor with two threads per core, 8 threads are 4 cores.
+3. **Create VM**. Windows installs by itself and the VM's window opens.
 
-Two steps: the native part, then the app around it.
+For games, use **Display → Performance** with the refresh rate of your monitor. Take a snapshot
+once everything is installed, with the VM stopped.
 
-1. Native: Visual Studio 2022 with the Windows SDK and the **WDK** (driver projects). From a
-   *Developer Command Prompt* (cmd, not PowerShell 7):
+## AI agents (MCP)
+
+Turn it on in **Settings → AI agents (MCP)**, then connect your agent:
+
+```
+claude mcp add --transport http --scope user appsandbox http://127.0.0.1:47841/mcp
+codex mcp add appsandbox --url http://127.0.0.1:47841/mcp
+```
+
+It is off by default and only answers programs on this PC. It has no password, so any program
+running on the PC can use it while it is on; there is a read-only mode, and on a shared PC it is
+better left off. The tools are listed in the
+[API reference](tools/headless-api/README.md#mcp-server-for-ai-agents).
+
+## API and Python SDK
+
+The app serves a local API on `127.0.0.1`, protected by a token. `AppSandbox.exe --headless`, from
+an administrator prompt, runs it without the app's window. [`tools/headless-api`](tools/headless-api/)
+has the reference, the SDK (`asb.py`) and examples.
+
+## Problems
+
+**The VM's window freezes.** The window keeps answering when the graphics driver stalls and says
+so; close it and connect again. If your whole screen freezes or goes black, press
+<kbd>Win</kbd>+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> to restart the graphics driver of Windows.
+
+**The VM restarts when Edge, Discord, Steam or a game starts (bugcheck 0x3B).** It is a bug in
+Windows, in the updates of September and October 2026 (builds 26100, 26200 and 26300 from revision
+9550). Install the November 2026 update or later **inside the VM**. Until then the VM's agent
+applies Microsoft's workaround, which takes effect at the next restart of the VM.
+
+**The picture uses H.264 instead of HEVC.** Install *HEVC Video Extensions* from the Microsoft
+Store on your PC.
+
+**Logs.** On the PC, the Activity page or `%ProgramData%\AppSandbox\appsandbox.log`. In the VM,
+`C:\Windows\AppSandbox\agent.log` and `C:\ProgramData\AppSandboxVDD.log` (display driver).
+**Settings → Diagnostic info** copies what a bug report needs, without passwords or account names.
+
+Help and bug reports: [Discord](https://discord.gg/s5w2HEGvdX).
+
+## How it works
+
+App Sandbox talks directly to the Windows Host Compute System and Host Compute Network (HCS and
+HCN), the layer below WSL 2 and Windows Sandbox.
+
+| Part | What it is |
+|---|---|
+| `AppSandbox.exe` | The app: WinUI 3, C# |
+| `appsandbox_host.dll`, `appsandbox_core.dll` | Everything that touches VMs: C |
+| Display driver | An IddCx virtual display that encodes with NVENC or Media Foundation |
+| Guest agent and helpers | Input, sound, clipboard and commands, over Hyper-V sockets |
+| `iso-patch.exe` | Turns a Windows ISO into the VM's disk |
+
+[`AGENTS.md`](AGENTS.md) has the repository map, the protocols and the rules that keep existing
+VMs working. Read it before changing code.
+
+## Building
+
+1. **Native part and drivers**: Visual Studio 2022 with the Windows SDK and the WDK. From a
+   *Developer Command Prompt* (cmd):
 
    ```
    msbuild AppSandbox.sln /p:Configuration=Release /p:Platform=x64
    ```
 
-   The host (`appsandbox_host.dll`, `appsandbox_core.dll`, `iso-patch.exe`), `resources\`
-   (guest helpers) and `drivers\` (test-signed guest drivers) land in `bin\Release\`.
-
-2. App: the .NET 11 SDK. Either build the WinUI project (never the solution), which takes the
-   native files from `bin\Release` and makes an unsigned MSIX under
-   `app\AppSandbox\AppPackages`:
-
-   ```
-   dotnet build app\AppSandbox\AppSandbox.csproj -c Release -p:Platform=x64
-   ```
-
-   or build, sign and get an installer in one go (see Packaging):
+2. **App and package**: the .NET 11 SDK.
 
    ```
    powershell -ExecutionPolicy Bypass -File packaging\msix\make-msix.ps1 -Stage bin\Release -Version 1.0.0.1 -OutDir out
    ```
 
-Version numbers come from `Directory.Build.props`. The GitHub workflow in
-`.github/workflows/windows-test-build.yml` builds the same way and publishes test
-pre-releases from `release/**` branches.
+   This step needs the `G2806.Common` NuGet package, the library shared by the G2806 apps, which is
+   **not public yet**. Without it only the native part can be built.
 
-Changes to guest-side code (helpers in `tools/agent`, the display driver in `tools/vdd`)
-reach existing Windows VMs through **Update guest components** (VM stopped) or the automatic
-update before start; new VMs get them at creation.
+Without the WDK, the *Windows test build* workflow, started by hand, builds the drivers and keeps
+them as an artifact for 14 days.
 
-## Repository layout and contributor/AI guide
+## License and credits
 
-[`AGENTS.md`](AGENTS.md) maps the repository, the host↔guest protocols, the
-compatibility rules (old guests and hosts must keep working), how guest components are
-delivered, and the roadmap (including an MCP server built on the headless API). Read it
-before changing code, whether you are a person or an AI agent.
+[MIT](LICENSE), Copyright (c) 2026 James Stringer. The third-party components keep their own terms:
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). [Privacy](PRIVACY.md) · [Changelog](CHANGELOG.md)
+· [Contributing](CONTRIBUTING.md)
 
-## Packaging
-
-App Sandbox ships, installs and updates only as an MSIX package: `AppSandbox.exe` (the WinUI
-app, with the .NET runtime and the Windows App SDK inside the package), `appsandbox_host.dll`,
-`appsandbox_core.dll`, `iso-patch.exe`, `resources\` and `drivers\`. There is no zip to unpack
-and run.
-
-To install a test build (from CI, or the `-OutDir` of `packaging\msix\make-msix.ps1`): unzip
-it into an empty folder, exit App Sandbox if it is running (notification-area icon → Quit;
-exiting turns its VMs off, so shut them down first), and in an elevated PowerShell run
-
-```
-powershell -ExecutionPolicy Bypass -File .\Install-AppSandbox.ps1
-```
-
-It trusts the test certificate next to it and installs or updates the package for the user
-who runs it. VMs and settings in `%ProgramData%\AppSandbox` are kept.
-
-App Sandbox needs administrator rights (HCS, http.sys) and installs guest drivers inside VMs
-(never on the host), so the package is a full-trust desktop app that elevates: every start
-shows a UAC prompt. The guest drivers in a test build are test-signed, and App Sandbox enables
-test signing inside the VM when it installs them. See `AGENTS.md`.
-
-## Sharing fixes and features
-
-Thank you for sharing fixes and ideas! Pull requests, including AI-assisted changes
-from your own fork, are welcome as suggestions. They are unlikely to be formally
-reviewed or merged, but contributions that help shape a change will be credited.
-See the [contribution guidelines](CONTRIBUTING.md) for details.
-
-## License
-
-AppSandbox is licensed under the [MIT License](LICENSE) — Copyright (c) 2026 James Stringer.
-
-It bundles third-party components that are **not** covered by the MIT license and
-retain their own terms, among them the .NET runtime and the Windows App SDK (WinUI) that
-ship inside the package. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for
-the full list.
-
-## Acknowledgements
-
-Beyond my own experience building [Easy-GPU-PV](https://github.com/jamesstringerparsec/Easy-GPU-PV), I found [NanaBox](https://github.com/M2Team/NanaBox) to be a really helpful resource for understanding HCS.
-
-## Author
-
-[James Stringer](https://www.linkedin.com/in/jamesstringerphotography/) — author of [Easy-GPU-PV](https://github.com/jamesstringerparsec/Easy-GPU-PV).
+- Original project: [James Stringer](https://github.com/jamesstringer90/appsandbox), author of
+  [Easy-GPU-PV](https://github.com/jamesstringerparsec/Easy-GPU-PV).
+- This fork: [Gabrieli2806](https://github.com/Gabrieli2806). [More G2806 apps](https://g2806.net/apps).
+- [NanaBox](https://github.com/M2Team/NanaBox) was a helpful reference for HCS.

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0 (in testing)
+
+- The VM window draws and decodes on its own thread: a graphics driver that
+  stalls no longer freezes the window.
+- The display driver encodes on its own thread, so a busy GPU no longer holds
+  the VM's desktop, and the last picture always arrives.
+- The window's picture and sound threads have multimedia priority.
+- The app shows the cores and threads a VM really gets.
+- A VM keeps its display settings when it has snapshots.
+
 ## Unreleased (0.2.0) — shared core, GUI and API
 
 ### New app (WinUI 3)

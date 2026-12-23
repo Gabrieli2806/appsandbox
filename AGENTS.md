@@ -629,15 +629,15 @@ the contract shared by the owner's apps (`..\CLAUDE.md`, section "MCP", and `..\
 
 - Small, focused commits; message explains why. Keep comments describing
   behaviour, not history.
-- Test builds: raise `AsbVersionPatch` in `Directory.Build.props` and push to
-  `release/test` (fork) → CI publishes `test-v<version>` (one per version;
-  Actions > Run workflow builds the same version again). Both workflows
+- Test builds: Actions > Windows test build > Run workflow, on `main`. The run
+  keeps the native build (drivers included) as an artifact for 14 days: use it
+  as the `-Stage` of `make-msix.ps1` on a PC without the WDK. Both workflows
   take G2806.Common from the `deps-g2806` release of this repository
   (`tools/ci/get-g2806-packages.ps1`). That release does not exist yet, so
   for now `ci.yml` does not build the app and the test build only runs by
   hand (owner's decision, 2026-12-13): package locally.
-  Between versions, package locally with `make-msix.ps1`. The release holds
-  `*-msix.zip`: the package, its test certificate, `Install-AppSandbox.ps1`.
+- README images are in `docs/images`, made with `ShotRunner` (`ASB_UI_SHOT`, a
+  Debug build) and example data, never with the owner's VMs.
 - When unsure whether a change reaches existing VMs, assume it does not and
   check rule 3.
 
@@ -646,10 +646,8 @@ the contract shared by the owner's apps (`..\CLAUDE.md`, section "MCP", and `..\
 Read this first when continuing the work on another machine or with another
 agent. Keep it short and current.
 
-- **Branches** (fork `Gabrieli2806/appsandbox`): the WinUI app is on
-  `feature/winui`; `release/test` is fast-forwarded to the branch being
-  tested and CI ("Windows test build") publishes `test-v<version>` once per version
-  (`*-msix.zip`). Also on push: `ci.yml` and CodeQL. Upstream is
+- **Branches** (fork `Gabrieli2806/appsandbox`): everything is on
+  `main`, the only branch. On push: `ci.yml` and CodeQL. Upstream is
   `jamesstringer90/appsandbox` (`main`).
 - **WinUI app** (1.0.0; 0.2.0 before the Store preparation): Linux guests and the macOS host removed; the
   WebView2 page replaced by `app/AppSandbox` over `appsandbox_host.dll`
@@ -703,9 +701,10 @@ agent. Keep it short and current.
   cause is still an inference.
 - **Encoder thread in the VDD** (23 December 2026): the encoder was compared
   with the old one on the host GPU at 4K120 (capture thread held 8.2 ms per
-  picture before, 0.24 ms now; 11.4 and 0.24 with the GPU busy). The change
-  in `vdd.cpp` has not been compiled (no WDK here) and none of it has run in
-  a guest: it needs a CI build and a guest-components update.
+  picture before, 0.24 ms now; 11.4 and 0.24 with the GPU busy). Runs in
+  the owner's VM since 1.0.0.57 (driver 1.0.0.53): moving picture, resolution
+  changes and window reopenings without errors, 3 to 6 ms per frame. Not
+  measured in a real game yet.
 - **GPU freeze at VM start** (owner report, host needs Win+Ctrl+Shift+B):
   not reproduced in 13 boots measured with a host GPU probe. Found and
   fixed: the VDD's render-adapter choice took the first DXGI adapter with
