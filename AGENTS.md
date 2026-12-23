@@ -168,9 +168,17 @@ Input types 0–14: mouse, keys, keyboard/mouse version queries, `SET_DISPLAY`
 ## 6. Where the display/performance features live
 
 - Viewer: `src/backend_win/vm_display_idd.c` — receive thread (frames, video
-  queue), window thread (D3D11 flip-model swap chain, decode via
-  `vm_video_decode.cpp`, adaptive backdrop shader, floating toolbar, Display
-  menu), gamepad thread (XInput → `INPUT_GAMEPAD`).
+  queue), render thread (`idd_render_thread_proc`: D3D11 flip-model swap
+  chain, decode via `vm_video_decode.cpp`, adaptive backdrop shader), window
+  thread (messages, input, floating toolbar, Display menu), gamepad thread (XInput → `INPUT_GAMEPAD`).
+- **No graphics call on the window thread.** Decoding, Map, Present and
+  ResizeBuffers can wait on the driver without a limit. The window thread
+  only sets `render_event` (and `render_resize`) and never waits for the
+  render thread, except up to 5 s when closing; no lock the window thread
+  takes is held across a graphics call. The render thread names the call it
+  is making (`idd_render_step`); after 3 s without an answer the window logs
+  it, shows "Graphics driver not responding" and still works and closes
+  (`idd_check_renderer`).
 - VM window look (WinUI): dark title bar with Mica, dark menus and tooltips
   (`idd_dark_menus`, uxtheme ordinals). The floating toolbar is a WinUI
   command bar on acrylic: a `WS_POPUP | WS_CAPTION` window whose frame is
@@ -201,7 +209,18 @@ Input types 0–14: mouse, keys, keyboard/mouse version queries, `SET_DISPLAY`
   (`AutoUpdateGuestTools`, `ViewerTitleStats`, `ViewerToolbar`, …).
 - Guest encoder: `tools/vdd/vdd_encoder.cpp` — BGRA → NV12 with the D3D11
   video processor, then NVENC (preferred; GPU-PV guests do not register the
-  NVIDIA Media Foundation encoder) or a hardware MF encoder.
+  NVIDIA Media Foundation encoder) or a hardware MF encoder. With NVENC the
+  capture thread only copies the desktop surface and gives it back to
+  Windows; the encoder's own thread (`NvencThread`) converts and encodes the
+  newest copy, so a busy GPU skips pictures instead of holding the desktop.
+  A picture that arrives while the host is behind is copied, not sent, and
+  the idle repeat sends it if no newer one comes. The VDD log gives the time
+  per frame when an encoder closes.
+- The viewer's receive, render and audio threads run under MMCSS
+  (`idd_media_priority`; "Games" and "Audio").
+- CPU counts: a VM's processors are threads. On a PC with two threads per
+  core the guest sees half as many cores (8 = 4 cores, 8 threads), so the
+  shell shows both (`HostInfo.VmCpuLabel`, `asb_host_cpu_topology`).
 - Controllers in the guest need **ViGEmBus**; the agent installs it if
   `drivers\ViGEmBus_setup.exe` ships with the guest components (not bundled
   by CI yet — third-party binary, needs an explicit decision).
@@ -664,8 +683,28 @@ agent. Keep it short and current.
   when one was found but not read), `analyze_dump` with a real debugger,
   `run_command` with `desktop` as the signed-in user, and the command
   channel coming back after a guest restart (the listener's retry).
-  The host log line `Monitor: props query failed 0x8037010D` every 5 s is
-  the HCS monitor thread in `hcs_vm.c`, not the MCP server.
+  The host log line `Monitor: props query failed 0x8037010D` is the HCS
+  monitor thread in `hcs_vm.c` (logged once per error), not the MCP server.
+- **VM window that stopped answering until End Task** (owner reports,
+  17, 20 and 22 December 2026): the logs of the three end seconds after a
+  resize started a new HEVC decoder, with the rest of the process alive and
+  no GPU reset recorded. The window thread then made every graphics call
+  itself, so a driver that stalls froze it; no lock or socket wait was found
+  that could. That a stall was the cause is an inference: there is no dump.
+  Rendering has its own thread now (section 6). Checked outside a VM with
+  the real viewer code, a fake guest over TCP and a stall injected in the
+  decoder: before, the window hung for as long as the stall; now it answers,
+  recovers, closes and reopens. If it comes back, the log line "The graphics
+  driver has not answered ... (<call>)" names the call. On the
+  owner's VM (1.0.0.55, 23 December 2026): cold start, 24 resizes, two
+  reopenings, a guest restart while resizing, and minimizing, without a hang
+  (worst answer 14 ms). The original hang was not seen there either, so its
+  cause is still an inference.
+- **Encoder thread in the VDD** (23 December 2026): the encoder was compared
+  with the old one on the host GPU at 4K120 (capture thread held 8.2 ms per
+  picture before, 0.24 ms now; 11.4 and 0.24 with the GPU busy). The change
+  in `vdd.cpp` has not been compiled (no WDK here) and none of it has run in
+  a guest: it needs a CI build and a guest-components update.
 - **GPU freeze at VM start** (owner report, host needs Win+Ctrl+Shift+B):
   not reproduced in 13 boots measured with a host GPU probe. Found and
   fixed: the VDD's render-adapter choice took the first DXGI adapter with

@@ -14,6 +14,7 @@
 #include <winsock2.h>
 #include <windows.h>
 #include <commctrl.h>
+#include <avrt.h>
 #include <dwmapi.h>
 #include <uxtheme.h>
 
@@ -58,6 +59,7 @@
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "imm32.lib")
 #pragma comment(lib, "comctl32.lib")
+#pragma comment(lib, "avrt.lib")
 
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
@@ -189,7 +191,7 @@ static const UINT g_refresh_rates[] = { 60, 120, 144 };
 /* ---- Window messages ---- */
 
 #define WM_VM_DISPLAY_CLOSED    (WM_APP + 5)
-#define WM_IDD_FRAME_READY      (WM_USER + 100)
+#define WM_IDD_REDRAW           (WM_USER + 100)  /* the render area needs painting */
 #define WM_IDD_FOCUS            (WM_USER + 101)
 #define WM_IDD_INPUT_READY      (WM_USER + 102)
 #define WM_IDD_CURSOR_CHANGED   (WM_USER + 103)
@@ -200,11 +202,14 @@ static const UINT g_refresh_rates[] = { 60, 120, 144 };
 #define WM_IDD_SET_CODEC        (WM_USER + 108)  /* wp = CODEC_* */
 #define WM_IDD_SET_BITRATE      (WM_USER + 109)  /* wp = Mbit/s, 0 = auto */
 #define WM_IDD_SET_ICON         (WM_USER + 110)  /* reload the VM's custom icon */
+#define WM_IDD_CLIP_READY       (WM_USER + 111)  /* the clipboard module exists: apply the focus state */
 #define WM_IDD_USB_DONE         (WM_USER + 112)  /* a USB job ended: wp = MAKEWPARAM(ok, action), lp = heap text */
 
 /* Timer for Present cadence when no frames arrive */
 #define IDT_PRESENT     2001
-#define PRESENT_MS      16   /* fallback repaint; frames themselves repaint immediately */
+#define PRESENT_MS      16   /* window timer, and the renderer's pace while something moves */
+#define RENDER_IDLE_MS  100  /* renderer: look for work this often without being woken */
+#define RENDER_STUCK_MS 3000 /* a graphics call that takes longer is reported */
 #define IDT_ADAPTIVE    2002 /* debounce adaptive resolution after resizes */
 #define IDT_APPLY_MODE  2003 /* re-apply the chosen mode after the frame channel connects */
 #define IDT_TOOLBAR     2004 /* hides the floating toolbar once the pointer leaves it */
@@ -354,7 +359,7 @@ struct VmDisplayIdd {
     BOOL                     bg_stale;
     ID3D11SamplerState      *sampler;
     /* GPU device lost (driver update or reset, TDR): the renderer is
-       rebuilt on the window thread, retrying with a growing delay. */
+       rebuilt on the render thread, retrying with a growing delay. */
     BOOL                     gpu_lost;
     ULONGLONG                gpu_retry_at;
     UINT                     gpu_retry_ms;
@@ -369,6 +374,20 @@ struct VmDisplayIdd {
     volatile BOOL  frame_dirty;
 
     UINT           render_count;     /* number of renders (for one-shot logging) */
+
+    /* Render thread: owns everything under "D3D11" above and the decoder.
+       Decoding, drawing, Present and ResizeBuffers can all wait on the
+       graphics driver without a limit, so none of them runs on the window
+       thread, and the window thread never waits for the render thread
+       (except, with a limit, when closing). */
+    HANDLE         render_thread;
+    HANDLE         render_event;     /* auto-reset: something to draw, a new size, or stop */
+    volatile LONG  render_resize;    /* the render area changed size */
+    const wchar_t *volatile render_step;  /* graphics call in progress, NULL = idle */
+    volatile LONG64 render_step_tick;     /* when it began */
+    BOOL           render_stuck;     /* window thread: reported as not answering */
+    ULONGLONG      render_stuck_since;
+    UINT           pic_width, pic_height; /* size of the picture being drawn */
     volatile UINT  recv_count;       /* number of frames received over HvSocket */
 
     /* Frame channel socket, shared with the window thread for mode requests.
@@ -385,13 +404,12 @@ struct VmDisplayIdd {
     /* Guest driver generation on the current frame connection: -1 unknown,
        0 older (no hello before the first frame), >= 2 from its hello. */
     volatile LONG  guest_driver;
-    volatile LONG  frame_msg_pending; /* a WM_IDD_FRAME_READY is in the queue */
     UINT           frames_since_connect;
 
     /* Performance mode (GPU video). stream_mode is the user's choice,
        video_active what the guest driver reported. Encoded access units are
        queued under frame_cs (VideoQEntry + bytes, back to back) by the recv
-       thread and decoded on the window thread, which owns the D3D context. */
+       thread and decoded on the render thread, which owns the D3D context. */
     int            stream_mode;
     int            codec_choice;     /* CODEC_* */
     UINT           bitrate_mbps;     /* video bit rate, 0 = automatic */
@@ -401,7 +419,7 @@ struct VmDisplayIdd {
     volatile LONG  video_status_hr;
     BYTE          *vq_buf;           /* filled by the recv thread */
     UINT           vq_len, vq_cap;
-    BYTE          *vq_work;          /* being decoded by the window thread */
+    BYTE          *vq_work;          /* being decoded by the render thread */
     UINT           vq_work_cap;
     BOOL           vq_wait_key;      /* drop until a key frame (queue overflow) */
     VmVideoDecoder *vdec;
@@ -547,7 +565,7 @@ static LRESULT CALLBACK idd_render_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         PAINTSTRUCT ps;
         BeginPaint(hwnd, &ps);
         EndPaint(hwnd, &ps);
-        SendMessageW(GetParent(hwnd), WM_IDD_FRAME_READY, 0, 0);
+        SendMessageW(GetParent(hwnd), WM_IDD_REDRAW, 0, 0);
         return 0;
     }
     case WM_MOUSEMOVE:
@@ -653,14 +671,30 @@ static void idd_log(VmDisplayIdd *d, const wchar_t *fmt, ...)
     ui_log(L"[%s] %s", d->vm_name, buf);
 }
 
-/* One WM_IDD_FRAME_READY in the queue at a time. With a renderer that waits
-   for the screen (D3D12), a guest that sends faster than the host refreshes
-   would otherwise fill the queue and starve input and timers. */
-static void idd_post_frame_ready(VmDisplayIdd *d)
+/* Multimedia scheduling (MMCSS) for the calling thread, so picture and sound
+   keep their pace while the PC's CPU is busy. NULL when Windows refuses:
+   the thread then runs at normal priority. */
+static HANDLE idd_media_priority(VmDisplayIdd *d, const wchar_t *task)
 {
-    if (InterlockedExchange(&d->frame_msg_pending, 1) == 0 &&
-        !PostMessageW(d->hwnd, WM_IDD_FRAME_READY, 0, 0))
-        InterlockedExchange(&d->frame_msg_pending, 0);
+    DWORD index = 0;
+    HANDLE h = AvSetMmThreadCharacteristicsW(task, &index);
+    if (!h) idd_log(d, L"Multimedia priority (%s) not available (%lu).", task, GetLastError());
+    return h;
+}
+
+/* Something to draw. Any thread; never waits. */
+static void idd_wake_renderer(VmDisplayIdd *d)
+{
+    if (d->render_event) SetEvent(d->render_event);
+}
+
+/* Render thread: name the graphics call about to be made (NULL = none), for
+   idd_check_renderer. The time goes first, so a reader that sees the step
+   never pairs it with an older time. */
+static void idd_render_step(VmDisplayIdd *d, const wchar_t *step)
+{
+    InterlockedExchange64(&d->render_step_tick, (LONG64)GetTickCount64());
+    InterlockedExchangePointer((PVOID volatile *)&d->render_step, (PVOID)step);
 }
 
 /* Lines users need to see; the same log now. Also after the window closed. */
@@ -1513,6 +1547,7 @@ static void idd_add_display_menu(VmDisplayIdd *d, HMENU sysmenu)
    and in the title instead of the frame rate (the picture is black then). */
 static const wchar_t *idd_status_text(VmDisplayIdd *d)
 {
+    if (d->render_stuck) return L"Graphics driver not responding\u2026";
     return d->recv_count ? L"Reconnecting\u2026" : L"Waiting for the display\u2026";
 }
 
@@ -3269,6 +3304,10 @@ static SOCKET connect_to_hv_service(const GUID *vm_runtime_id, const GUID *servi
     ioctlsocket(s, FIONBIO, &nonblock);
     sock_timeout = 5000;
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (char *)&sock_timeout, sizeof(sock_timeout));
+    /* The window thread sends mode and stream requests: a guest that stopped
+       reading must not hold it. */
+    sock_timeout = 1000;
+    setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (char *)&sock_timeout, sizeof(sock_timeout));
 
     return s;
 }
@@ -3353,7 +3392,7 @@ failed:
 /* ==================================================================
  * Stopping the worker threads
  *
- * The receive, audio and controller threads all use `d`, so it is freed
+ * The receive, render, audio and controller threads all use `d`, so it is freed
  * only once every one of them has ended (vm_display_idd_destroy). WM_CLOSE
  * sets d->stop, wakes the threads blocked on a socket and joins them.
  * ================================================================== */
@@ -3368,10 +3407,12 @@ static void idd_wake_socket(SOCKET s)
     CancelIoEx((HANDLE)s, NULL);
 }
 
-/* After d->stop is set: wake the receive and audio threads. Each socket is
-   touched under the lock its owner holds while publishing or retiring it. */
+/* After d->stop is set: wake the receive, render and audio threads. Each
+   socket is touched under the lock its owner holds while publishing or
+   retiring it. */
 static void idd_wake_threads(VmDisplayIdd *d)
 {
+    idd_wake_renderer(d);
     AcquireSRWLockExclusive(&d->frame_send_lock);
     idd_wake_socket(d->frame_socket);
     ReleaseSRWLockExclusive(&d->frame_send_lock);
@@ -3381,8 +3422,8 @@ static void idd_wake_threads(VmDisplayIdd *d)
 }
 
 /* Wait up to timeout_ms for a worker thread to end. Messages sent to this
-   thread's windows are still handled meanwhile (a worker may be inside
-   SendMessage to the log list box); posted ones stay queued. On success the
+   thread's windows are still handled meanwhile (DXGI may send some to the
+   window it draws in); posted ones stay queued. On success the
    handle is closed and cleared. On timeout it is kept: a handle left set
    tells vm_display_idd_destroy that `d` is still in use. */
 static BOOL idd_join_thread(VmDisplayIdd *d, HANDLE *h, const wchar_t *what, DWORD timeout_ms)
@@ -3399,8 +3440,8 @@ static BOOL idd_join_thread(VmDisplayIdd *d, HANDLE *h, const wchar_t *what, DWO
             PeekMessageW(&m, NULL, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
             continue;
         }
-        ui_log(L"[%s] VM window: the %s thread has not stopped after %u s.",
-               d->vm_name, what, (unsigned)(timeout_ms / 1000));
+        ui_log(L"[%s] VM window: the %s thread has not stopped after %u ms.",
+               d->vm_name, what, (unsigned)timeout_ms);
         return FALSE;
     }
     CloseHandle(*h);
@@ -3495,6 +3536,7 @@ static BOOL audio_open_render(VmDisplayIdd *log, IMMDeviceEnumerator *en, const 
 static DWORD WINAPI audio_recv_thread_proc(LPVOID param)
 {
     VmDisplayIdd *d = (VmDisplayIdd *)param;
+    HANDLE mmcss = idd_media_priority(d, L"Audio");
     HRESULT hr;
     BOOL com_ok = FALSE;
     IMMDeviceEnumerator *pEnum = NULL;
@@ -3675,6 +3717,7 @@ session_cleanup:
 
     if (scratch) HeapFree(GetProcessHeap(), 0, scratch);
     if (com_ok)  CoUninitialize();
+    if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
     return 0;
 }
 
@@ -3783,6 +3826,18 @@ static BOOL d3d_init(VmDisplayIdd *d)
         if (SUCCEEDED(d->device->lpVtbl->QueryInterface(d->device, &IID_IDXGIDevice1, (void **)&dxgi1)) && dxgi1) {
             dxgi1->lpVtbl->SetMaximumFrameLatency(dxgi1, 1);
             dxgi1->lpVtbl->Release(dxgi1);
+        }
+    }
+
+    {
+        /* DXGI must not watch the window's messages (Alt+Enter belongs to the
+           guest, and its hook would take DXGI's lock on the window thread). */
+        IDXGIFactory *factory = NULL;
+        if (SUCCEEDED(d->swap_chain->lpVtbl->GetParent(d->swap_chain, &IID_IDXGIFactory,
+                                                       (void **)&factory)) && factory) {
+            factory->lpVtbl->MakeWindowAssociation(factory, d->render_hwnd,
+                                                   DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER);
+            factory->lpVtbl->Release(factory);
         }
     }
 
@@ -3926,11 +3981,12 @@ static void d3d_resize_swap_chain(VmDisplayIdd *d);
 /* Rebuild the renderer after the GPU device was lost. The CPU copy of the
    last raw frame survives and is uploaded again; in performance mode the
    guest is asked for a key frame. While the driver is still coming back,
-   retries with a growing delay (0.5 s up to 8 s). Window thread only. */
+   retries with a growing delay (0.5 s up to 8 s). Render thread only. */
 static BOOL d3d_rebuild(VmDisplayIdd *d)
 {
     ULONGLONG now = GetTickCount64();
     if (now < d->gpu_retry_at) return FALSE;
+    idd_render_step(d, L"restarting the renderer");
     d3d_cleanup(d);
     if (!d3d_init(d)) {
         d3d_cleanup(d);
@@ -3947,7 +4003,7 @@ static BOOL d3d_rebuild(VmDisplayIdd *d)
     d3d_resize_swap_chain(d);
     idd_log_main(d, L"Renderer restarted (Direct3D %d).", d->dx12 ? 12 : 11);
     if (d->video_active) idd_send_perf(d, PERF_FLAG_KEYFRAME);
-    idd_update_title(d, TRUE);
+    PostMessageW(d->hwnd, WM_IDD_VIDEO_STATUS, 0, 0);   /* the title names the renderer */
     return TRUE;
 }
 
@@ -3957,6 +4013,7 @@ static void d3d_resize_swap_chain(VmDisplayIdd *d)
     HRESULT hr;
     ID3D11Texture2D *back_buf = NULL;
 
+    idd_render_step(d, L"resizing");
     if (d->dx12) {
         GetClientRect(d->render_hwnd, &rc);
         dx12_resize(d->dx12, (UINT)rc.right, (UINT)rc.bottom);
@@ -3994,9 +4051,8 @@ static void d3d_resize_swap_chain(VmDisplayIdd *d)
         ui_log(L"IDD: back buffer view failed (0x%08X)", hr);
 }
 
-/* Re-create the frame texture when the guest resolution changed. Called with
-   frame_cs held (frame_width/height are updated by the recv thread under it). */
-static BOOL d3d_ensure_frame_texture(VmDisplayIdd *d)
+/* Re-create the frame texture when the guest resolution changed. */
+static BOOL d3d_ensure_frame_texture(VmDisplayIdd *d, UINT w, UINT h)
 {
     D3D11_TEXTURE2D_DESC td;
     D3D11_SHADER_RESOURCE_VIEW_DESC srv_desc;
@@ -4004,13 +4060,13 @@ static BOOL d3d_ensure_frame_texture(VmDisplayIdd *d)
     ID3D11ShaderResourceView *srv = NULL;
     HRESULT hr;
 
-    if (d->frame_tex && d->tex_width == d->frame_width && d->tex_height == d->frame_height)
+    if (d->frame_tex && d->tex_width == w && d->tex_height == h)
         return TRUE;
-    if (d->frame_width == 0 || d->frame_height == 0) return FALSE;
+    if (w == 0 || h == 0) return FALSE;
 
     ZeroMemory(&td, sizeof(td));
-    td.Width              = d->frame_width;
-    td.Height             = d->frame_height;
+    td.Width              = w;
+    td.Height             = h;
     td.MipLevels          = 1;
     td.ArraySize          = 1;
     td.Format             = DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -4020,7 +4076,7 @@ static BOOL d3d_ensure_frame_texture(VmDisplayIdd *d)
     td.CPUAccessFlags     = D3D11_CPU_ACCESS_WRITE;
     hr = d->device->lpVtbl->CreateTexture2D(d->device, &td, NULL, &tex);
     if (FAILED(hr)) {
-        ui_log(L"IDD: CreateTexture2D %ux%u failed (0x%08X)", d->frame_width, d->frame_height, hr);
+        ui_log(L"IDD: CreateTexture2D %ux%u failed (0x%08X)", w, h, hr);
         return FALSE;
     }
 
@@ -4033,7 +4089,7 @@ static BOOL d3d_ensure_frame_texture(VmDisplayIdd *d)
     if (FAILED(hr)) {
         tex->lpVtbl->Release(tex);
         ui_log(L"IDD: CreateShaderResourceView %ux%u failed (0x%08X)",
-               d->frame_width, d->frame_height, hr);
+               w, h, hr);
         return FALSE;
     }
 
@@ -4041,8 +4097,8 @@ static BOOL d3d_ensure_frame_texture(VmDisplayIdd *d)
     if (d->frame_tex) d->frame_tex->lpVtbl->Release(d->frame_tex);
     d->frame_tex  = tex;
     d->frame_srv  = srv;
-    d->tex_width  = d->frame_width;
-    d->tex_height = d->frame_height;
+    d->tex_width  = w;
+    d->tex_height = h;
     idd_log(d, L"Frame texture now %ux%u.", d->tex_width, d->tex_height);
     return TRUE;
 }
@@ -4052,7 +4108,7 @@ static void idd_video_log(void *user, const wchar_t *msg)
     idd_log_main((VmDisplayIdd *)user, L"%s", msg);
 }
 
-/* Decode the queued access units on the window thread. Returns TRUE when a
+/* Decode the queued access units on the render thread. Returns TRUE when a
    new picture is ready. */
 static BOOL idd_decode_video(VmDisplayIdd *d)
 {
@@ -4085,7 +4141,7 @@ static BOOL idd_decode_video(VmDisplayIdd *d)
         memcpy(&e, work + off, sizeof(e));
         au = work + off + sizeof(e);
         off += (UINT)sizeof(e) + e.len;
-        if (off > len) break;
+        if (off > len || d->stop) break;
         key = (e.flags & VIDEO_FLAG_KEY) != 0;
 
         if (d->vdec_unavailable) continue;
@@ -4098,6 +4154,7 @@ static BOOL idd_decode_video(VmDisplayIdd *d)
         }
         if (!d->vdec) {
             if (!key) { need_key = TRUE; continue; }
+            idd_render_step(d, L"starting the video decoder");
             d->vdec = vm_video_decoder_create(d->device, d->ctx, e.codec, e.width, e.height,
                                               idd_video_log, d);
             /* A lost GPU device is not a missing decoder: the renderer is
@@ -4121,6 +4178,7 @@ static BOOL idd_decode_video(VmDisplayIdd *d)
                 continue;
             }
         }
+        idd_render_step(d, L"decoding video");
         r = vm_video_decoder_decode(d->vdec, au, e.len);
         if (r < 0) {
             vm_video_decoder_destroy(d->vdec);
@@ -4145,7 +4203,7 @@ static BOOL idd_decode_video(VmDisplayIdd *d)
 static BOOL d3d_bg_update(VmDisplayIdd *d, ID3D11ShaderResourceView *src)
 {
     ID3D11Resource *res = NULL;
-    UINT fw = d->frame_width, fh = d->frame_height;
+    UINT fw = d->pic_width, fh = d->pic_height;
     if (!d->bg_tex || d->bg_w != fw || d->bg_h != fh) {
         D3D11_TEXTURE2D_DESC td;
         if (d->bg_srv) { d->bg_srv->lpVtbl->Release(d->bg_srv); d->bg_srv = NULL; }
@@ -4209,7 +4267,7 @@ static BOOL d3d_blend_consts(VmDisplayIdd *d, ID3D11ShaderResourceView *src,
                              UINT cw, UINT ch, const float *rect, float fade, float *c)
 {
     float fa, ca, lod = 0.0f, mw, scale;
-    UINT fw = d->frame_width, fh = d->frame_height, lw, lh, dpi;
+    UINT fw = d->pic_width, fh = d->pic_height, lw, lh, dpi;
 
     if (!src || !fw || !fh || !cw || !ch) return FALSE;
     if (!d3d_bg_update(d, src)) return FALSE;
@@ -4283,7 +4341,9 @@ static BOOL d3d_draw_adaptive(VmDisplayIdd *d, ID3D11ShaderResourceView *src,
    errors are logged once until a frame gets through again. */
 static void d3d_present11(VmDisplayIdd *d)
 {
-    HRESULT hr = d->swap_chain->lpVtbl->Present(d->swap_chain, 0, 0);
+    HRESULT hr;
+    idd_render_step(d, L"presenting");
+    hr = d->swap_chain->lpVtbl->Present(d->swap_chain, 0, 0);
     if (SUCCEEDED(hr)) {
         d->present_err_logged = FALSE;
     } else if (!d3d_check_lost(d, hr) && !d->present_err_logged) {
@@ -4303,60 +4363,82 @@ static void d3d_render_frame(VmDisplayIdd *d)
 
     if (d->gpu_lost && !d3d_rebuild(d))
         return;
-    if (!d->device || !d->ctx || (!d->dx12 && (!d->swap_chain || !d->rtv)))
+    if (!d->device || !d->ctx)
         return;
 
     /* Performance mode: decode every queued access unit (each one depends on
-       the previous) and show the last picture. */
+       the previous) and show the last picture. Also while minimized, so the
+       queue does not pile up and get decoded in one go on restore. */
     if (d->vq_len && idd_decode_video(d))
         frame_uploaded = TRUE;
     if (d->gpu_lost)
         return;
+    if (!d->dx12 && (!d->swap_chain || !d->rtv))
+        return;   /* minimized */
 
-    /* Upload frame data to GPU texture if dirty */
+    /* Upload frame data to GPU texture if dirty. frame_cs is held only for
+       the copy: the calls that can wait on the driver are outside it, so the
+       other threads that take it never wait for the GPU. */
     if (d->frame_dirty) {
+        UINT fw, fh;
+        BOOL copied = FALSE;
         EnterCriticalSection(&d->frame_cs);
-        if (!d3d_ensure_frame_texture(d)) {
-            d->frame_dirty = FALSE;
-            LeaveCriticalSection(&d->frame_cs);
+        fw = d->frame_width;
+        fh = d->frame_height;
+        d->frame_dirty = FALSE;
+        LeaveCriticalSection(&d->frame_cs);
+        idd_render_step(d, L"uploading a frame");
+        if (!d3d_ensure_frame_texture(d, fw, fh)) {
             d3d_check_lost(d, S_OK);
             return;
         }
         hr = d->ctx->lpVtbl->Map(d->ctx,
                 (ID3D11Resource *)d->frame_tex, 0,
                 D3D11_MAP_WRITE_DISCARD, 0, &mapped);
-        if (FAILED(hr) && d3d_check_lost(d, hr)) {
-            LeaveCriticalSection(&d->frame_cs);
+        if (FAILED(hr)) {
+            d3d_check_lost(d, hr);
             return;
         }
-        if (SUCCEEDED(hr)) {
+        EnterCriticalSection(&d->frame_cs);
+        if (d->frame_buf && d->frame_width == fw && d->frame_height == fh) {
             UINT row;
-            UINT copy_stride = d->frame_width * 4;
+            UINT copy_stride = fw * 4;
             if (copy_stride > mapped.RowPitch)
                 copy_stride = mapped.RowPitch;
             if (copy_stride > d->frame_stride)
                 copy_stride = d->frame_stride;
 
-            for (row = 0; row < d->frame_height && row < d->tex_height; row++) {
+            for (row = 0; row < fh; row++) {
                 memcpy((BYTE *)mapped.pData + row * mapped.RowPitch,
                        d->frame_buf + row * d->frame_stride,
                        copy_stride);
             }
-            d->ctx->lpVtbl->Unmap(d->ctx,
-                    (ID3D11Resource *)d->frame_tex, 0);
+            copied = TRUE;
         }
-        d->frame_dirty = FALSE;
         LeaveCriticalSection(&d->frame_cs);
+        d->ctx->lpVtbl->Unmap(d->ctx,
+                (ID3D11Resource *)d->frame_tex, 0);
+        if (!copied) return;   /* the size changed meanwhile: a new frame follows */
         frame_uploaded = TRUE;
         d->showing_video = FALSE;
     }
+
+    /* Size of the picture drawn below (the guest's may already be newer). */
+    if (d->showing_video && d->vdec) {
+        d->pic_width = vm_video_decoder_width(d->vdec);
+        d->pic_height = vm_video_decoder_height(d->vdec);
+    } else {
+        d->pic_width = d->tex_width;
+        d->pic_height = d->tex_height;
+    }
+    idd_render_step(d, L"drawing");
 
     /* Compute letterboxed viewport within client area */
     GetClientRect(d->render_hwnd, &rc);
     {
         float vp_x, vp_y, vp_w, vp_h;
         compute_letterbox((UINT)rc.right, (UINT)rc.bottom,
-                          d->frame_width, d->frame_height,
+                          d->pic_width, d->pic_height,
                           &vp_x, &vp_y, &vp_w, &vp_h);
         ZeroMemory(&vp, sizeof(vp));
         vp.TopLeftX = vp_x;
@@ -4366,12 +4448,8 @@ static void d3d_render_frame(VmDisplayIdd *d)
         vp.MaxDepth = 1.0f;
     }
 
-    /* Title with resolution and FPS (self-throttled to twice a second;
-       setting it per frame was measurable at high frame rates). */
-    if (frame_uploaded) {
-        idd_update_title(d, FALSE);
+    if (frame_uploaded)
         d->bg_stale = TRUE;
-    }
     d->render_count++;
 
     if (!d->dx12) {
@@ -4484,6 +4562,72 @@ static void d3d_cleanup(VmDisplayIdd *d)
     if (d->ctx)        d->ctx->lpVtbl->Flush(d->ctx);
     if (d->ctx)        { d->ctx->lpVtbl->Release(d->ctx);               d->ctx = NULL; }
     if (d->device)     { d->device->lpVtbl->Release(d->device);         d->device = NULL; }
+}
+
+/* ==================================================================
+ * Render thread
+ * ================================================================== */
+
+static DWORD WINAPI idd_render_thread_proc(LPVOID param)
+{
+    VmDisplayIdd *d = (VmDisplayIdd *)param;
+    BOOL com = SUCCEEDED(CoInitializeEx(NULL, COINIT_MULTITHREADED));
+    HANDLE mmcss = idd_media_priority(d, L"Games");
+
+    idd_render_step(d, L"starting the renderer");
+    if (d3d_init(d)) {
+        /* The window got its WM_SIZE before the swap chain existed: size the
+           buffers to the real client area (the saved resolution, not the
+           default). */
+        d3d_resize_swap_chain(d);
+    } else {
+        idd_log_main(d, L"The renderer could not start; trying again.");
+        d3d_cleanup(d);
+        d->gpu_lost = TRUE;
+        d->gpu_retry_ms = 1000;
+        d->gpu_retry_at = GetTickCount64() + 500;
+    }
+
+    while (!d->stop) {
+        DWORD r;
+        idd_render_step(d, NULL);
+        r = WaitForSingleObject(d->render_event, d->anim_active ? PRESENT_MS : RENDER_IDLE_MS);
+        if (d->stop) break;
+        if (r != WAIT_OBJECT_0 && !d->anim_active && !d->gpu_lost && !d->frame_dirty && !d->vq_len)
+            continue;
+        if (InterlockedExchange(&d->render_resize, 0) && !d->gpu_lost)
+            d3d_resize_swap_chain(d);
+        d3d_render_frame(d);
+    }
+
+    idd_render_step(d, L"stopping the renderer");
+    d3d_cleanup(d);
+    idd_render_step(d, NULL);
+    if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
+    if (com) CoUninitialize();
+    return 0;
+}
+
+/* Window thread, on its timer: say so when a graphics call does not return
+   (the log names it) and when it does. */
+static void idd_check_renderer(VmDisplayIdd *d)
+{
+    const wchar_t *step = d->render_step;
+    ULONGLONG began = (ULONGLONG)d->render_step_tick, now = GetTickCount64();
+    BOOL stuck = step && now > began && now - began > RENDER_STUCK_MS;
+
+    if (stuck == d->render_stuck) return;
+    d->render_stuck = stuck;
+    if (stuck) {
+        d->render_stuck_since = began;
+        idd_log_main(d, L"The graphics driver has not answered for %u s (%s). If the picture does not "
+                        L"come back, close this window and connect again.",
+                     (unsigned)((now - began) / 1000), step);
+    } else {
+        idd_log_main(d, L"The graphics driver answers again after %u s.",
+                     (unsigned)((now - d->render_stuck_since) / 1000));
+    }
+    idd_update_title(d, TRUE);
 }
 
 /* ==================================================================
@@ -4713,7 +4857,7 @@ static BOOL idd_video_frame_size_locked(VmDisplayIdd *d, UINT w, UINT h)
     return TRUE;
 }
 
-/* Queue one access unit for the window thread. Called with frame_cs held.
+/* Queue one access unit for the render thread. Called with frame_cs held.
    Returns FALSE when the queue overflowed (the caller asks for a key frame). */
 static BOOL idd_video_enqueue_locked(VmDisplayIdd *d, const VideoHeader *vh, const BYTE *data)
 {
@@ -4724,7 +4868,7 @@ static BOOL idd_video_enqueue_locked(VmDisplayIdd *d, const VideoHeader *vh, con
     if (d->vq_wait_key && !key) return TRUE;   /* useless without its key frame */
     if (key) d->vq_wait_key = FALSE;
     if (d->vq_len + need > MAX_VIDEO_QUEUE) {
-        /* The window thread is not keeping up (window being dragged, etc.):
+        /* The render thread is not keeping up (a slow or stuck driver):
            drop the backlog and restart from a key frame. */
         d->vq_len = 0;
         d->vq_wait_key = TRUE;
@@ -4764,6 +4908,8 @@ static DWORD WINAPI idd_recv_thread_proc(LPVOID param)
     WSADATA wsa;
     BYTE *recv_buf = NULL;
 
+    /* The thread ends with its registration: Windows drops it then. */
+    idd_media_priority(d, L"Games");
     WSAStartup(MAKEWORD(2, 2), &wsa);
 
     /* Receive buffer for frame pixel data: starts at 1080p and grows when the
@@ -4804,6 +4950,7 @@ static DWORD WINAPI idd_recv_thread_proc(LPVOID param)
                                                d->hwnd, clip_log_callback, d);
             if (d->clipboard) {
                 idd_log(d, L"Clipboard module created.");
+                PostMessageW(d->hwnd, WM_IDD_CLIP_READY, 0, 0);
                 /* Apply the persisted sharing toggles (default: both on). */
                 vm_clipboard_set_share_directions(d->clipboard,
                                                   d->clip_share_host_to_guest,
@@ -5003,8 +5150,7 @@ static DWORD WINAPI idd_recv_thread_proc(LPVOID param)
                     d->frame_connected = TRUE;
                     PostMessageW(d->hwnd, WM_IDD_CURSOR_CHANGED, 0, 0);
                 }
-                if (d->hwnd && IsWindow(d->hwnd))
-                    idd_post_frame_ready(d);
+                idd_wake_renderer(d);
                 if (d->input_socket == INVALID_SOCKET && input_s != INVALID_SOCKET) {
                     closesocket(input_s);
                     input_s = INVALID_SOCKET;
@@ -5180,9 +5326,7 @@ static DWORD WINAPI idd_recv_thread_proc(LPVOID param)
                 PostMessageW(d->hwnd, WM_IDD_CURSOR_CHANGED, 0, 0);
             }
 
-            /* Signal the window thread to repaint */
-            if (d->hwnd && IsWindow(d->hwnd))
-                idd_post_frame_ready(d);
+            idd_wake_renderer(d);
 
             /* Reconnect input socket if send_input flagged it dead */
             if (d->input_socket == INVALID_SOCKET && input_s != INVALID_SOCKET) {
@@ -5250,7 +5394,7 @@ static DWORD WINAPI idd_recv_thread_proc(LPVOID param)
 }
 
 /* ==================================================================
- * Window thread — creates window, initializes D3D11, runs message pump
+ * Window thread — creates window, starts the other threads, runs message pump
  * ================================================================== */
 
 static DWORD WINAPI idd_window_thread_proc(LPVOID param)
@@ -5378,35 +5522,31 @@ static DWORD WINAPI idd_window_thread_proc(LPVOID param)
 
     idd_log(d, L"IDD display started.");
 
-    /* Initialize D3D11 */
-    if (!d3d_init(d)) {
-        ui_log(L"IDD: D3D11 initialization failed.");
+    d->render_thread = CreateThread(NULL, 0, idd_render_thread_proc, d, 0, NULL);
+    if (!d->render_thread) {
+        ui_log(L"IDD: Failed to create render thread.");
         DestroyWindow(d->hwnd);
         d->hwnd = NULL;
         d->open = FALSE;
         return 1;
     }
-    /* The window got its WM_SIZE before the swap chain existed: size the
-       buffers to the real client area (the saved resolution, not the default). */
-    d3d_resize_swap_chain(d);
 
     idd_apply_icon(d);
 
     /* Game controllers (best effort; no thread, no controllers). */
     d->gamepad_thread = CreateThread(NULL, 0, idd_gamepad_thread_proc, d, 0, NULL);
 
-    /* Start the recv thread now that the window and D3D11 are ready */
+    /* Start the recv thread now that the window exists */
     d->recv_thread = CreateThread(NULL, 0, idd_recv_thread_proc, d, 0, NULL);
     if (!d->recv_thread) {
         ui_log(L"IDD: Failed to create recv thread.");
-        d3d_cleanup(d);
-        DestroyWindow(d->hwnd);
+        DestroyWindow(d->hwnd);   /* sets d->stop; vm_display_idd_destroy joins the others */
         d->hwnd = NULL;
         d->open = FALSE;
         return 1;
     }
 
-    /* Start a present timer for steady rendering */
+    /* Status, title and mouse position */
     SetTimer(d->hwnd, IDT_PRESENT, PRESENT_MS, NULL);
 
     idd_update_kbd_hook(d);
@@ -5654,10 +5794,13 @@ static LRESULT CALLBACK idd_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             idd_join_thread(d, &d->audio_recv_thread, L"audio", 10000);
             idd_join_thread(d, &d->gamepad_thread, L"controller", 5000);
 
-            d->open = FALSE;
+            /* The render thread releases the renderer. One stuck in the
+               driver is left behind (with `d`), so the window still closes
+               and the VM can be opened in a new one. */
+            idd_wake_renderer(d);
+            idd_join_thread(d, &d->render_thread, L"render", 5000);
 
-            /* Clean up D3D11 */
-            d3d_cleanup(d);
+            d->open = FALSE;
 
             if (d->custom_icon_big)   { DestroyIcon(d->custom_icon_big);   d->custom_icon_big = NULL; }
             if (d->custom_icon_small) { DestroyIcon(d->custom_icon_small); d->custom_icon_small = NULL; }
@@ -5723,7 +5866,8 @@ static LRESULT CALLBACK idd_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             GetClientRect(hwnd, &rc);
             if (d->render_hwnd)
                 MoveWindow(d->render_hwnd, 0, 0, rc.right, rc.bottom, TRUE);
-            d3d_resize_swap_chain(d);
+            InterlockedExchange(&d->render_resize, 1);
+            idd_wake_renderer(d);
             if (d->relative_mouse) {
                 AcquireSRWLockExclusive(&g_mouse_capture_lock);
                 if (g_mouse_capture_hwnd == hwnd) idd_clip_mouse(d);
@@ -5762,24 +5906,23 @@ static LRESULT CALLBACK idd_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         PAINTSTRUCT ps;
         BeginPaint(hwnd, &ps);
-        if (d) d3d_render_frame(d);
         EndPaint(hwnd, &ps);
+        if (d) idd_wake_renderer(d);
         return 0;
     }
 
     case WM_TIMER:
         if (wp == IDT_PRESENT && d) {
             if (d->mouse_sync_pending) idd_poll_mouse_position(d);
-            if (d->frame_dirty || d->anim_active || d->gpu_lost)
-                d3d_render_frame(d);
+            idd_check_renderer(d);
             /* Before the first frame and while reconnecting the picture is
                black: say why on the toolbar (kept up while the viewer is in
                front) and in the title. A short drop (mode change) is not
                reported; before the first frame it is reported at once. */
             {
-                BOOL waiting = !d->frame_connected &&
+                BOOL waiting = d->render_stuck || (!d->frame_connected &&
                     (!d->recv_count ||
-                     GetTickCount64() - (ULONGLONG)d->frame_lost_tick > STATUS_DEBOUNCE_MS);
+                     GetTickCount64() - (ULONGLONG)d->frame_lost_tick > STATUS_DEBOUNCE_MS));
                 if (d->status_shown != waiting) {
                     d->status_shown = waiting;
                     tb_refresh(d);
@@ -5882,11 +6025,14 @@ static LRESULT CALLBACK idd_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (d) SetTimer(hwnd, IDT_APPLY_MODE, 1500, NULL);
         return 0;
 
-    case WM_IDD_FRAME_READY:
-        if (d) {
-            InterlockedExchange(&d->frame_msg_pending, 0);
-            d3d_render_frame(d);
-        }
+    case WM_IDD_REDRAW:
+        if (d) idd_wake_renderer(d);
+        return 0;
+
+    case WM_IDD_CLIP_READY:
+        /* The window usually got the focus before the module existed. */
+        if (d && d->clipboard && d->input_focused)
+            vm_clipboard_set_sync_enabled(d->clipboard, TRUE);
         return 0;
 
     case WM_CLIPBOARDUPDATE:
@@ -6224,12 +6370,20 @@ VmDisplayIdd *vm_display_idd_create(VmInstance *vm, HINSTANCE hInstance, HWND ma
         return NULL;
     }
 
+    d->render_event = CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (!d->render_event) {
+        HeapFree(GetProcessHeap(), 0, d->frame_buf);
+        HeapFree(GetProcessHeap(), 0, d);
+        return NULL;
+    }
+
     InitializeCriticalSection(&d->frame_cs);
 
     /* Start the window thread (which will then start the recv thread) */
     d->window_thread = CreateThread(NULL, 0, idd_window_thread_proc, d, 0, NULL);
     if (!d->window_thread) {
         ui_log(L"IDD: Failed to create window thread.");
+        CloseHandle(d->render_event);
         DeleteCriticalSection(&d->frame_cs);
         HeapFree(GetProcessHeap(), 0, d->frame_buf);
         HeapFree(GetProcessHeap(), 0, d);
@@ -6315,6 +6469,10 @@ void vm_display_idd_destroy(VmDisplayIdd *display)
         if (!idd_join_thread(display, &display->audio_recv_thread, L"audio", 5000)) in_use = TRUE;
         if (!idd_join_thread(display, &display->gamepad_thread, L"controller", 2000)) in_use = TRUE;
     }
+    if (display->render_thread) {
+        idd_wake_renderer(display);
+        if (!idd_join_thread(display, &display->render_thread, L"render", 200)) in_use = TRUE;
+    }
     if (in_use) {
         ui_log(L"[%s] VM window: a thread is still running; its memory is left allocated.",
                display->vm_name);
@@ -6322,6 +6480,7 @@ void vm_display_idd_destroy(VmDisplayIdd *display)
         return;
     }
 
+    CloseHandle(display->render_event);
     DeleteCriticalSection(&display->frame_cs);
     if (display->vq_buf) HeapFree(GetProcessHeap(), 0, display->vq_buf);
     if (display->vq_work) HeapFree(GetProcessHeap(), 0, display->vq_work);

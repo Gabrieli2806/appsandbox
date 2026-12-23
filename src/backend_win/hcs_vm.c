@@ -451,6 +451,7 @@ static DWORD WINAPI vm_monitor_thread_proc(LPVOID param)
 {
     VmInstance *inst = (VmInstance *)param;
     BOOL detected_exit = FALSE;
+    HRESULT last_failure = S_OK;   /* logged once, not on every poll */
 
     hcs_cb_log(L"Monitor: started for \"%s\"", inst->name);
 
@@ -490,8 +491,10 @@ static DWORD WINAPI vm_monitor_thread_proc(LPVOID param)
                      * the polling loop does not leak one buffer per failed
                      * query while the VM is unhealthy. */
                     if (result_doc) { LocalFree(result_doc); result_doc = NULL; }
-                    hcs_cb_log(L"Monitor: props query failed 0x%08X for \"%s\"",
-                               hr, inst->name);
+                    if (hr != last_failure)
+                        hcs_cb_log(L"Monitor: props query failed 0x%08X for \"%s\" (logged once)",
+                                   hr, inst->name);
+                    last_failure = hr;
                     /* If callbacks are dead and query fails, VM is likely gone */
                     if (inst->callbacks_dead && inst->running) {
                         hcs_cb_log(L"Monitor: forcing cleanup for \"%s\" "
@@ -501,6 +504,7 @@ static DWORD WINAPI vm_monitor_thread_proc(LPVOID param)
                     }
                 } else if (result_doc) {
                     BOOL is_running = (wcsstr(result_doc, L"\"Running\"") != NULL);
+                    last_failure = S_OK;
 
                     if (!is_running && inst->running) {
                         hcs_cb_log(L"Monitor: VM \"%s\" stopped (callback missed). "

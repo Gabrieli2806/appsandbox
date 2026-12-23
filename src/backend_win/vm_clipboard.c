@@ -1377,9 +1377,10 @@ static void clip_reader_request_next(VmClipboard clip, SOCKET s)
     hdr.format = clip->reader_fmts[clip->reader_fetch_idx].remote_id;
     hdr.data_size = 0;
 
-    EnterCriticalSection(&clip->reader_cs);
+    /* Without reader_cs: only this thread sends on the reader socket, and the
+       window thread takes that lock (vm_clipboard_on_reader_apply), so a
+       guest that stopped reading would hold the window. */
     clip_send_all(s, &hdr, sizeof(hdr));
-    LeaveCriticalSection(&clip->reader_cs);
 }
 
 /* ---- Reader channel: handle messages ---- */
@@ -1843,7 +1844,8 @@ ASB_API void vm_clipboard_on_clipboard_update(VmClipboard clip)
 ASB_API void vm_clipboard_on_reader_apply(VmClipboard clip)
 {
     HGLOBAL handles[CLIP_MAX_FORMATS];
-    int i, usable = 0;
+    UINT ids[CLIP_MAX_FORMATS];
+    int i, count, usable = 0;
     if (!clip) return;
 
     EnterCriticalSection(&clip->reader_cs);
@@ -1880,16 +1882,23 @@ ASB_API void vm_clipboard_on_reader_apply(VmClipboard clip)
                 GlobalFree(hMem);
             }
         }
+        ids[i] = clip->reader_fmts[i].local_id;
         if (handles[i]) usable++;
     }
+    count = clip->reader_fmt_count;
+    clip_reader_free_pending(clip);
+    clip->reader_fmt_count = 0;
+    /* Released before the clipboard calls: they wait for other programs
+       (the clipboard's owner gets a message and has to answer). */
+    LeaveCriticalSection(&clip->reader_cs);
 
     if (usable > 0) {
         InterlockedExchange(&clip->writer_suppress, 1);
         if (OpenClipboard(clip->hwnd)) {
             EmptyClipboard();
-            for (i = 0; i < clip->reader_fmt_count; i++) {
+            for (i = 0; i < count; i++) {
                 /* On success the clipboard owns the handle. */
-                if (handles[i] && SetClipboardData(clip->reader_fmts[i].local_id, handles[i]))
+                if (handles[i] && SetClipboardData(ids[i], handles[i]))
                     handles[i] = NULL;
             }
 
@@ -1915,10 +1924,6 @@ ASB_API void vm_clipboard_on_reader_apply(VmClipboard clip)
         InterlockedExchange(&clip->writer_suppress, 0);
     }
 
-    for (i = 0; i < clip->reader_fmt_count; i++)
+    for (i = 0; i < count; i++)
         if (handles[i]) GlobalFree(handles[i]);
-
-    clip_reader_free_pending(clip);
-    clip->reader_fmt_count = 0;
-    LeaveCriticalSection(&clip->reader_cs);
 }

@@ -4,7 +4,7 @@
  * Decodes the guest's GPU-encoded access units with the Media Foundation
  * H.264 decoder (DXVA on the host GPU) and converts each picture to a BGRA
  * texture the viewer draws like a raw frame. Everything runs on the thread
- * that owns the D3D11 immediate context (the viewer's window thread).
+ * that owns the D3D11 immediate context (the viewer's render thread).
  */
 #ifndef VM_VIDEO_DECODE_H
 #define VM_VIDEO_DECODE_H
