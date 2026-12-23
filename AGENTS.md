@@ -203,7 +203,8 @@ Input types 0–14: mouse, keys, keyboard/mouse version queries, `SET_DISPLAY`
   `[VM name] ...` and "Show log" opens the Activity page
   (`ui_shell_show_page`); there is no separate log window. Nothing in this
   window is a comctl32 control or a system message box.
-- Per-VM settings: `display_settings.json` beside the VHDX (`resolution`,
+- Per-VM settings: `display_settings.json` in the VM's folder, one for all its
+  snapshot branches (`resolution`,
   `refreshHz`, `streamMode`, `codec`, `bitrateMbps`, clipboard/hotkey flags).
 - Global settings: `[Settings]` in `%ProgramData%\AppSandbox\vms.cfg`
   (`AutoUpdateGuestTools`, `ViewerTitleStats`, `ViewerToolbar`, …).

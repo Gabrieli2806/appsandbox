@@ -4182,7 +4182,7 @@ static void write_export_manifest(const VmInstance *v, const wchar_t *dir)
 static BOOL flatten_finish(VmInstance *inst, int idx, DiskCopyJob *job)
 {
     wchar_t base[MAX_PATH], old[MAX_PATH], snaps[MAX_PATH], pattern[MAX_PATH], path[MAX_PATH];
-    static const wchar_t *side[] = { L"display_settings.json", L"guest_tools.sig", L"gpu_drivers.sig" };
+    static const wchar_t *side[] = { L"guest_tools.sig", L"gpu_drivers.sig" };
     static const wchar_t *kinds[] = { L"snapshot_*.vhdx", L"branch_*.vhdx", L"tree.dat", L"tree.dat.tmp" };
     WIN32_FIND_DATAW fd;
     HANDLE find;
@@ -4221,8 +4221,7 @@ static BOOL flatten_finish(VmInstance *inst, int idx, DiskCopyJob *job)
     }
 
     /* From here the VM runs from the merged disk. What belonged to the disk
-       it ran from (its display settings, which guest components it holds)
-       moves with it. */
+       it ran from (which guest components it holds) moves with it. */
     for (i = 0; i < (int)ARRAYSIZE(side); i++)
         if (_wcsicmp(job->side_dir, job->dest_dir) != 0)
             copy_side_file(job->side_dir, job->dest_dir, side[i]);

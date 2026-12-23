@@ -21,7 +21,7 @@ UINT_PTR vm_display_idd_token(VmDisplayIdd *display);
    Safe to call from any thread; the work is marshaled to the window thread. */
 void vm_display_idd_focus(VmDisplayIdd *display);
 
-/* The display mode saved for a VM (display_settings.json beside its disk):
+/* The display mode saved for a VM (display_settings.json in its folder):
    res receives "adaptive" or "WxH", hz the refresh rate. Defaults to
    1920x1080 @ 60 Hz when nothing is saved. */
 void vm_display_idd_saved_mode(const wchar_t *vhdx_path, wchar_t *res, size_t res_chars,

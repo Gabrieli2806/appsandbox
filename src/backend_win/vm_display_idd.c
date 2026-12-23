@@ -961,21 +961,39 @@ static void idd_flush_mouse_buttons(VmDisplayIdd *d)
 }
 
 /* ==================================================================
- * Per-VM display settings (display_settings.json beside disk.vhdx)
+ * Per-VM display settings (display_settings.json in the VM's folder)
  *
  * Mirrors the vm_state.json pattern in asb_core.c but is owned entirely
  * by the IDD display: the file is created lazily the first time a VM's
  * display opens, so both new and pre-existing VMs get one on demand.
  * ================================================================== */
 
+/* One file per VM, in the VM's folder, whichever snapshot branch it runs from:
+   a branch's disk is in the "snapshots" folder below it. Older versions kept
+   a second file there; it takes the place of the VM's own when it is newer. */
 static void idd_display_settings_path(const wchar_t *vhdx_path, wchar_t *out, size_t out_chars)
 {
-    wchar_t dir[MAX_PATH];
-    const wchar_t *last_slash;
+    wchar_t dir[MAX_PATH], branch_file[MAX_PATH];
+    wchar_t *slash;
+    size_t len;
+    WIN32_FILE_ATTRIBUTE_DATA own, other;
+
     wcscpy_s(dir, MAX_PATH, vhdx_path);
-    last_slash = wcsrchr(dir, L'\\');
-    if (last_slash) dir[last_slash - dir] = L'\0';
+    slash = wcsrchr(dir, L'\\');
+    if (slash) *slash = L'\0';
+    len = wcslen(dir);
+    if (!slash || len < 10 || _wcsicmp(dir + len - 10, L"\\snapshots") != 0 ||
+        (_wcsnicmp(slash + 1, L"branch_", 7) != 0 && _wcsnicmp(slash + 1, L"snapshot_", 9) != 0)) {
+        swprintf_s(out, out_chars, L"%s\\display_settings.json", dir);
+        return;
+    }
+    swprintf_s(branch_file, MAX_PATH, L"%s\\display_settings.json", dir);
+    dir[len - 10] = L'\0';
     swprintf_s(out, out_chars, L"%s\\display_settings.json", dir);
+    if (GetFileAttributesExW(branch_file, GetFileExInfoStandard, &other) &&
+        (!GetFileAttributesExW(out, GetFileExInfoStandard, &own) ||
+         CompareFileTime(&other.ftLastWriteTime, &own.ftLastWriteTime) > 0))
+        MoveFileExW(branch_file, out, MOVEFILE_REPLACE_EXISTING);
 }
 
 static void idd_display_settings_save(const wchar_t *vhdx_path, BOOL transmit_hotkeys,
