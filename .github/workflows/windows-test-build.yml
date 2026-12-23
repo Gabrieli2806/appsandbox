@@ -107,6 +107,19 @@ jobs:
           "ver=$ver" >> $env:GITHUB_OUTPUT
           "name=AppSandbox-$ver.${{ github.run_number }}-test-$($env:GITHUB_SHA.Substring(0, 7))-win-x64" >> $env:GITHUB_OUTPUT
 
+      # The drivers need the WDK, so a package made on a PC without it takes
+      # them from here (make-msix.ps1 -Stage <this folder>).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.native.outputs.name }}-native
+          path: |
+            bin/Release/*.dll
+            bin/Release/iso-patch.exe
+            bin/Release/drivers/
+            bin/Release/resources/
+          retention-days: 14
+          if-no-files-found: error
+
       # G2806.Common comes from the local feed on the owner's PC; here, from a release asset.
       - name: Get the G2806.Common package
         id: g2806
